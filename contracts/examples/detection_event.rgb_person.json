@@ -1,0 +1,12 @@
+{
+  "schema_version": "0.1",
+  "detection_id": "det-000123",
+  "capture_time": "2026-10-26T15:04:05.250Z",
+  "sensor": "rgb",
+  "class": "person",
+  "confidence": 0.87,
+  "bbox": { "x": 0.42, "y": 0.51, "w": 0.06, "h": 0.14 },
+  "target_position": { "lat": 51.0447, "lon": -114.0719, "uncertainty_m": 8.5 },
+  "vehicle_pose_at_capture": { "lat": 51.0449, "lon": -114.0722, "alt_rel_m": 60.0, "heading_deg": 135.0 },
+  "track_id": "trk-17"
+}

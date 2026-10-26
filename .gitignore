@@ -1,0 +1,132 @@
+# ---------------------------------------------------------------
+# SCOUT: IP-sensitive project. Default to NOT committing data,
+# models, credentials, or anything captured from real hardware.
+# ---------------------------------------------------------------
+
+# Secrets and credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+*.cer
+id_rsa*
+id_ed25519*
+*.ppk
+secrets/
+credentials*
+*.secret
+*.token
+.netrc
+.npmrc
+.pypirc
+*.kdbx
+
+# Network / hardware config that may expose addresses, SSIDs or keys
+*.local.*
+local_settings*
+wifi*.conf
+wpa_supplicant*.conf
+*.ovpn
+
+# ML models, weights and training artifacts
+*.pt
+*.pth
+*.onnx
+*.engine
+*.trt
+*.tflite
+*.pb
+*.h5
+*.keras
+*.safetensors
+*.ckpt
+*.weights
+*.mlmodel
+*.mlpackage
+*.rknn
+*.hef
+runs/
+wandb/
+mlruns/
+lightning_logs/
+
+# Datasets, imagery and recordings (thermal/RGB captures, flight media)
+datasets/
+dataset/
+data/
+recordings/
+captures/
+footage/
+*.mp4
+*.avi
+*.mov
+*.mkv
+*.webm
+*.h264
+*.h265
+*.ts
+*.jpg
+*.jpeg
+*.png
+*.bmp
+*.tif
+*.tiff
+*.raw
+*.npy
+*.npz
+*.parquet
+# Re-allow documentation images only inside docs/
+!docs/**/*.png
+!docs/**/*.jpg
+!docs/**/*.jpeg
+
+# Flight and mission data
+*.tlog
+*.tlog.raw
+*.bin
+*.log
+*.rlog
+*.kmz
+*.kml
+*.waypoints
+*.param
+*.parm
+logs/
+missions/
+mission_logs/
+flightlogs/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+*.egg-info/
+build/
+dist/
+.ipynb_checkpoints/
+
+# Node (in case the GCS UI uses it)
+node_modules/
+
+# Editors / OS
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*~
+Thumbs.db
+
+# Local development-assistant configuration (per-developer, not shared)
+CLAUDE.md
+.claude/

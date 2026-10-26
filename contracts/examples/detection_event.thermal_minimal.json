@@ -1,0 +1,9 @@
+{
+  "schema_version": "0.1",
+  "detection_id": "det-000124",
+  "capture_time": "2026-10-26T15:04:07.100Z",
+  "sensor": "thermal",
+  "class": "heat_source",
+  "confidence": 0.55,
+  "bbox": { "x": 0.30, "y": 0.62, "w": 0.04, "h": 0.08 }
+}

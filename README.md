@@ -10,24 +10,29 @@ SCOUT uses thermal imaging alongside machine learning and computer vision to ide
 
 The repository is organized into three main components:
 
-1. **Thermal Camera Interface:** Captures and processes images from the UAV's thermal imaging sensor.
-2. **Thermal Human Detection:** Analyzes thermal imagery to detect potential human heat signatures.
-3. **Ground Control Station (GCS):** Displays UAV telemetry, detection events, and thermal imagery.
+1. **Camera Acquisition (`onboard/camera`):** Captures and processes images from the UAV's camera(s).
+2. **Human Detection (`onboard/detection`):** Analyzes imagery to detect potential people and heat signatures.
+3. **Ground Control Station (`gcs`):** Displays UAV telemetry, detection events, and video.
 
-The structure of each folder will depend on the content within, but will take on the following shape:
+Supporting folders: `contracts/` (schemas for data exchanged between onboard software and the GCS), `sim/` (simulated UAV data for development), `docs/` (architecture and decision records), and `scratch/` (prototypes).
 
 ```
 SCOUT/
-├── camera/
-│   └── ...
-├── detection/
-│   └── ...
+├── onboard/
+│   ├── camera/
+│   └── detection/
 ├── gcs/
-│   └── ...
+├── contracts/
+├── sim/
 ├── scratch/
-│   └── ...
+├── docs/
+│   ├── architecture.md
+│   ├── ENGINEERING_GUIDELINES.md
+│   └── decisions/
 └── README.md
 ```
+
+See `docs/architecture.md` for the system boundaries and GCS design. MAVLink routing is handled by mavlink-router in a separate repository, and flight planning stays in Mission Planner / ArduPilot.
 
 ### Thermal Camera Interface
 
