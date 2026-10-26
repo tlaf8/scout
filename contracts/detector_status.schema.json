@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "DetectorStatus",
+  "description": "Periodic status from the onboard detector. Draft v0.",
+  "type": "object",
+  "required": ["schema_version", "time", "running", "cameras"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": { "const": "0.1" },
+    "time": { "type": "string", "format": "date-time", "description": "UTC time the status was produced." },
+    "running": { "type": "boolean" },
+    "model_id": { "type": "string" },
+    "fps": { "type": "number", "minimum": 0 },
+    "cameras": {
+      "type": "array",
+      "description": "Cameras currently fitted; may be empty or contain only rgb.",
+      "items": {
+        "type": "object",
+        "required": ["sensor", "status"],
+        "additionalProperties": false,
+        "properties": {
+          "sensor": { "type": "string", "enum": ["rgb", "thermal"] },
+          "status": { "type": "string", "enum": ["ok", "degraded", "failed"] }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "schema_version": "0.1",
+  "time": "2026-10-26T15:04:05.000Z",
+  "running": true,
+  "model_id": "placeholder-model",
+  "fps": 12.5,
+  "cameras": [{ "sensor": "rgb", "status": "ok" }]
+}
