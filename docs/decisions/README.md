@@ -14,8 +14,11 @@ Date: YYYY-MM-DD
 ## Consequences
 ```
 
+Recorded:
+- `0001-gcs-frontend-stack.md`: React + TypeScript + Vite
+- `0002-offline-basemap.md`: offline OSM basemap with MapLibre
+
 Open decisions:
-- GCS language and UI technology (needed before M1 code)
 - A. Who estimates target GPS position (recommended: onboard)
 - B. How detection events reach the GCS (inside MAVLink vs. separate IP channel)
 - C. Video transport and radio link
