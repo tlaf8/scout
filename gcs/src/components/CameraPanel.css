@@ -28,8 +28,9 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-end;
   gap: 4px;
+  padding-bottom: 22px;
   height: 100%;
   background:
     radial-gradient(ellipse at 30% 40%, rgba(84, 110, 64, 0.55), transparent 60%),
