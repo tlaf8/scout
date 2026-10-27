@@ -87,13 +87,18 @@ export function OfflineMap({ uav, camera, track, waypoints, detections, selected
       registerPmtilesProtocol()
 
       const [[west, south], [east, north]] = OFFLINE_MAP_BOUNDS
-      const lats = track.map((p) => p.lat)
-      const lons = track.map((p) => p.lon)
+      // Frame the whole mission, leaving room for the overlaid legend and controls.
+      const points = [uav.position, ...track, ...detections.map((d) => d.estimatedPosition)]
+      const lats = points.map((p) => p.lat)
+      const lons = points.map((p) => p.lon)
       const map = new MapLibreMap({
         container: containerRef.current,
         style: offlineStyle(origin),
-        center: [(Math.min(...lons) + Math.max(...lons)) / 2, (Math.min(...lats) + Math.max(...lats)) / 2],
-        zoom: 14.4,
+        bounds: [
+          [Math.min(...lons), Math.min(...lats)],
+          [Math.max(...lons), Math.max(...lats)],
+        ],
+        fitBoundsOptions: { padding: { top: 60, bottom: 40, left: 190, right: 70 } },
         minZoom: 10,
         maxZoom: 18,
         maxBounds: [
