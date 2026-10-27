@@ -8,7 +8,7 @@ export function MapPanel(props: Omit<OfflineMapProps, 'ref'>) {
   const [legendOpen, setLegendOpen] = useState(true)
 
   return (
-    <section className="panel map-panel" aria-label="Map">
+    <section className="panel map-panel" aria-label="Mission map">
       <OfflineMap ref={mapRef} {...props} />
 
       <div className="map-modes" role="group" aria-label="Map mode">

@@ -9,7 +9,7 @@ const detectionPanel = () => within(screen.getByRole('region', { name: 'Detectio
 describe('App', () => {
   it('renders every area of the mission screen', () => {
     render(<App />)
-    for (const name of ['Camera feed', 'Map', 'Detection', 'Mission events', 'Flight instruments']) {
+    for (const name of ['Camera feed', 'Mission map', 'Detection', 'Mission events', 'Flight instruments']) {
       expect(screen.getByRole('region', { name })).toBeTruthy()
     }
     expect(screen.getByRole('complementary', { name: 'UAV status' })).toBeTruthy()
