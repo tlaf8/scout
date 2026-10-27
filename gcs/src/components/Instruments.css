@@ -1,0 +1,105 @@
+.instruments {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  padding: 12px 10px 10px;
+}
+
+.instrument {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.instrument svg {
+  width: 100%;
+  max-width: 136px;
+  aspect-ratio: 1;
+}
+
+.instrument figcaption {
+  color: var(--text-dim);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.dial-face {
+  fill: #08101d;
+  stroke: var(--line-strong);
+  stroke-width: 1.5;
+}
+
+.dial-tick {
+  stroke: var(--text-faint);
+  stroke-width: 1.2;
+}
+
+.dial-track {
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 3;
+}
+
+.dial-value {
+  fill: none;
+  stroke-width: 3.5;
+  stroke-linecap: round;
+}
+
+.dial-ok {
+  stroke: var(--ok);
+}
+
+.dial-accent {
+  stroke: var(--accent);
+}
+
+.dial-number {
+  fill: var(--text);
+  font-size: 22px;
+  font-weight: 600;
+  text-anchor: middle;
+}
+
+.dial-unit {
+  fill: var(--text-dim);
+  font-size: 9px;
+  text-anchor: middle;
+}
+
+.attitude-horizon {
+  stroke: #fff;
+  stroke-width: 1.2;
+}
+
+.attitude-pitch {
+  stroke: rgba(255, 255, 255, 0.7);
+  stroke-width: 0.8;
+}
+
+.attitude-aircraft {
+  fill: none;
+  stroke: #f5d142;
+  stroke-width: 2.4;
+  stroke-linejoin: round;
+}
+
+.attitude-north {
+  fill: var(--crit);
+  font-size: 9px;
+  font-weight: 700;
+  text-anchor: middle;
+}
+
+.heading-number {
+  font-size: 15px;
+  paint-order: stroke;
+  stroke: rgba(0, 0, 0, 0.45);
+  stroke-width: 3px;
+}

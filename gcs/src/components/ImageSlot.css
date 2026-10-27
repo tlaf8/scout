@@ -1,0 +1,22 @@
+.image-slot {
+  position: relative;
+  overflow: hidden;
+}
+
+.image-slot img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+}
+
+.image-slot img.is-loaded {
+  opacity: 1;
+}
+
+.image-slot-placeholder {
+  position: absolute;
+  inset: 0;
+}

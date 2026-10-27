@@ -25,6 +25,7 @@ A monitoring tool for one operator on one laptop during a SCOUT search-and-rescu
 
 **Map**
 - Show UAV location, flight track and target detections.
+- Work with no internet connection: the basemap is downloaded in advance (see `decisions/0002-offline-basemap.md`).
 
 **Alerts** (two severity levels)
 - Low battery
@@ -45,7 +46,8 @@ A monitoring tool for one operator on one laptop during a SCOUT search-and-rescu
 - Log replay.
 - Planned mission and search routes on the map.
 - Thermal cue marker on detections (thermal support must be architecturally possible; see assumptions).
-- Offline map tiles.
+- Offline map areas beyond Calgary city (e.g. the foothills).
+- Satellite imagery, once a source that allows offline use is chosen.
 - Radio signal strength display.
 
 ## 4. Out of scope
@@ -61,7 +63,7 @@ A monitoring tool for one operator on one laptop during a SCOUT search-and-rescu
 ## 5. Assumptions / TBD
 
 **Assumptions**
-- Camera is fixed (no gimbal) unless the hardware decision changes. Target position estimates are therefore less accurate and should be treated as approximate.
+- Camera is fixed (no gimbal); confirmed. Target position estimates are therefore less accurate and should be treated as approximate. The GCS shows no gimbal angle or zoom.
 - SiK radio carries flight telemetry only. It is not assumed to carry live video.
 - Detection events and the video stream use the higher-bandwidth payload link.
 - The thermal camera is optional; the detection contract (`contracts/`) already allows `thermal` and `heat_source` values, and the GCS must work with RGB only.
@@ -71,7 +73,9 @@ A monitoring tool for one operator on one laptop during a SCOUT search-and-rescu
 - Video transport and resolution/frame rate (depends on the link).
 - How detection events reach the GCS: inside MAVLink or a separate IP channel (decision B).
 - Who computes target GPS: recommended onboard (decision A).
-- GCS language and UI technology.
 - Thresholds: low battery level, GPS degraded criteria, link and video staleness timeouts.
 - Whether the GCS needs a still image per detection if video is lost.
-- Basemap source and whether the field site has internet.
+
+**Decided**
+- GCS stack: React + TypeScript + Vite (`decisions/0001-gcs-frontend-stack.md`).
+- Basemap: offline OpenStreetMap tiles for Calgary city, rendered with MapLibre (`decisions/0002-offline-basemap.md`).

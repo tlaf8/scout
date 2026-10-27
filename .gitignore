@@ -68,7 +68,6 @@ footage/
 *.webm
 *.h264
 *.h265
-*.ts
 *.jpg
 *.jpeg
 *.png
@@ -130,3 +129,9 @@ Thumbs.db
 # Local development-assistant configuration (per-developer, not shared)
 CLAUDE.md
 .claude/
+
+# Offline map data and operator-provided imagery (downloaded or added locally)
+*.pmtiles
+*.mbtiles
+gcs/public/map/
+gcs/public/local/
