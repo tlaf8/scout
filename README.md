@@ -11,7 +11,7 @@ SCOUT uses thermal imaging alongside machine learning and computer vision to ide
 The repository is organized into three main components:
 
 1. **Camera Acquisition (`onboard/camera`):** Captures and processes images from the UAV's camera(s).
-2. **Human Detection (`onboard/detection`):** Analyzes imagery to detect potential people and heat signatures.
+2. **Human Detection (`detection`):** Analyzes imagery to detect potential people and heat signatures.
 3. **Ground Control Station (`gcs`):** Displays UAV telemetry, detection events, and video.
 
 Supporting folders: `contracts/` (schemas for data exchanged between onboard software and the GCS), `sim/` (simulated UAV data for development), `docs/` (architecture and decision records), and `scratch/` (prototypes).
@@ -19,9 +19,9 @@ Supporting folders: `contracts/` (schemas for data exchanged between onboard sof
 ```
 SCOUT/
 ├── onboard/
-│   ├── camera/
-│   └── detection/
+│   └── camera/
 ├── gcs/
+├── detection/
 ├── contracts/
 ├── sim/
 ├── scratch/
@@ -38,7 +38,7 @@ See `docs/architecture.md` for the system boundaries and GCS design. MAVLink rou
 
 The UAV will use a 640 × 512 pixel thermal imaging sensor with a 9.1 mm lens and a 46.21° × 37.69° field of view (FOV).
 
-The sensor provides a USB interface, allowing images to be captured and processed using Python and OpenCV. This component handles image acquisition and preprocessing for the detection algorithm.
+The sensor provides USB UVC and CVBS analog video interfaces. Paired with an FPV transmission radio, live video will be transmitted back to the GCS for preprocessing and detection.
 
 ### Thermal Human Detection
 
