@@ -2,7 +2,7 @@ import type { Feature, FeatureCollection } from 'geojson'
 import { addProtocol, Map as MapLibreMap, Marker, ScaleControl, type GeoJSONSource } from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import { Protocol } from 'pmtiles'
-import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
 import { cameraFootprint } from '../geometry'
 import type { Detection, LatLon } from '../types'
 import { OFFLINE_MAP_BOUNDS, offlineMapAvailable, offlineStyle } from './offlineStyle'
@@ -87,6 +87,9 @@ export function OfflineMap({
   const uavMarkerRef = useRef<Marker | null>(null)
   const targetLabelRef = useRef<Marker | null>(null)
   const [status, setStatus] = useState<'checking' | 'ready' | 'missing'>('checking')
+  // Set to true inside the map 'load' callback — only then are our GeoJSON sources available.
+  // Using state (not a ref) so React re-runs dependent effects after the map finishes loading.
+  const [mapLoaded, setMapLoaded] = useState(false)
 
   useImperativeHandle(ref, () => ({
     zoomIn: () => mapRef.current?.zoomIn(),
@@ -112,14 +115,22 @@ export function OfflineMap({
       const points = [uav.position, ...track, ...detections.map((d) => d.estimatedPosition)]
       const lats = points.map((p) => p.lat)
       const lons = points.map((p) => p.lon)
+      const latSpread = Math.max(...lats) - Math.min(...lats)
+      const lonSpread = Math.max(...lons) - Math.min(...lons)
+      const hasSpread = latSpread > 0.005 || lonSpread > 0.005
       const map = new MapLibreMap({
         container: containerRef.current,
         style: offlineStyle(origin),
-        bounds: [
-          [Math.min(...lons), Math.min(...lats)],
-          [Math.max(...lons), Math.max(...lats)],
-        ],
-        fitBoundsOptions: { padding: { top: 60, bottom: 40, left: 190, right: 70 } },
+        // Single-point bounds collapse to max zoom; use center+zoom when no spread.
+        ...(hasSpread
+          ? {
+              bounds: [
+                [Math.min(...lons), Math.min(...lats)],
+                [Math.max(...lons), Math.max(...lats)],
+              ] as [[number, number], [number, number]],
+              fitBoundsOptions: { padding: { top: 60, bottom: 40, left: 190, right: 70 } },
+            }
+          : { center: [lons[0], lats[0]] as [number, number], zoom: 14 }),
         minZoom: 10,
         maxZoom: 18,
         maxBounds: [
@@ -231,6 +242,9 @@ export function OfflineMap({
             .setLngLat(coord(selected.estimatedPosition))
             .addTo(map)
         }
+
+        // All GeoJSON sources are now registered — effects guarded by mapLoaded can run.
+        setMapLoaded(true)
       })
     })
 
@@ -240,6 +254,7 @@ export function OfflineMap({
       mapRef.current = null
       uavMarkerRef.current = null
       targetLabelRef.current = null
+      setMapLoaded(false)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
@@ -256,23 +271,23 @@ export function OfflineMap({
   // Update track.
   useEffect(() => {
     const map = mapRef.current
-    if (!map || !map.isStyleLoaded()) return
+    if (!map || !mapLoaded) return
     ;(map.getSource('track') as GeoJSONSource | undefined)?.setData(
       collection([{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: track.map(coord) } }])
     )
-  }, [track])
+  }, [track, mapLoaded])
 
   // Update confirmed waypoints.
   useEffect(() => {
     const map = mapRef.current
-    if (!map || !map.isStyleLoaded()) return
+    if (!map || !mapLoaded) return
     ;(map.getSource('waypoints') as GeoJSONSource | undefined)?.setData(collection(waypoints.map((w) => point(w))))
-  }, [waypoints])
+  }, [waypoints, mapLoaded])
 
   // Update planning waypoints and route line.
   useEffect(() => {
     const map = mapRef.current
-    if (!map || !map.isStyleLoaded()) return
+    if (!map || !mapLoaded) return
     const pts = planningWaypoints ?? []
     ;(map.getSource('planning-waypoints') as GeoJSONSource | undefined)?.setData(collection(pts.map((w) => point(w))))
     ;(map.getSource('planning-route') as GeoJSONSource | undefined)?.setData(
@@ -280,32 +295,27 @@ export function OfflineMap({
         ? { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: pts.map(coord) } }
         : emptyCollection()
     )
-  }, [planningWaypoints])
+  }, [planningWaypoints, mapLoaded])
 
   // Follow the selected detection.
   useEffect(() => {
     const map = mapRef.current
-    if (!map || !map.isStyleLoaded()) return
+    if (!map || !mapLoaded) return
     ;(map.getSource('targets') as GeoJSONSource | undefined)?.setData(targetData(detections, selectedId))
     const selected = detections.find((d) => d.id === selectedId)
     if (selected) targetLabelRef.current?.setLngLat(coord(selected.estimatedPosition))
-  }, [detections, selectedId])
+  }, [detections, selectedId, mapLoaded])
 
   // Click handler for planning mode.
-  const stableOnMapClick = useCallback(
-    (ll: LatLon) => onMapClick?.(ll),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [onMapClick]
-  )
   useEffect(() => {
     const map = mapRef.current
-    if (!map || !planning) return
+    if (!map || !mapLoaded || !planning) return
     const onClick = (e: { lngLat: { lat: number; lng: number } }) => {
-      stableOnMapClick({ lat: e.lngLat.lat, lon: e.lngLat.lng })
+      onMapClick?.({ lat: e.lngLat.lat, lon: e.lngLat.lng })
     }
     map.on('click', onClick)
     return () => { map.off('click', onClick) }
-  }, [planning, stableOnMapClick])
+  }, [planning, onMapClick, mapLoaded])
 
   return (
     <div className="offline-map">
