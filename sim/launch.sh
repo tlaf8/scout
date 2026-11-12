@@ -119,16 +119,17 @@ else
 
   sleep 2
 
-  # 3. ArduPlane SITL
+  # 3. ArduPlane SITL — run binary directly (sim_vehicle.py can't open nested
+  #    AppleScript terminals reliably on macOS; direct binary works fine).
   open_terminal "ardupilot-sitl" \
-    "cd '$ARDUPILOT_DIR' && source .venv/bin/activate && python3 Tools/autotest/sim_vehicle.py -v ArduPlane -f gazebo-zephyr --model gazebo --no-rebuild --console"
+    "export GZ_SIM_SYSTEM_PLUGIN_PATH='$GZ_PLUGIN_PATH'; export GZ_SIM_RESOURCE_PATH='$GZ_RESOURCE_PATH'; '$ARDUPILOT_DIR/build/sitl/bin/arduplane' --home '$SITL_HOME' --model gazebo --serial0 tcp:5760"
 
-  sleep 6
+  sleep 2
+
+  # 4. MAVLink → WebSocket bridge (port 8765)
+  open_terminal "mavlink-bridge" \
+    "cd '$SCOUT_DIR' && source '$ARDUPILOT_DIR/.venv/bin/activate' && python3 sim/mavlink_bridge.py"
 fi
-
-# MAVLink → WebSocket bridge (port 8765) — always last
-open_terminal "mavlink-bridge" \
-  "cd '$SCOUT_DIR' && source '$ARDUPILOT_DIR/.venv/bin/activate' && python3 sim/mavlink_bridge.py"
 
 echo "Processes launched. Start the GCS with:"
 echo "  cd gcs && npm run dev"
