@@ -26,6 +26,13 @@ ARDUPILOT_DIR="${ARDUPILOT_DIR:-$REPO_PARENT/ardupilot}"
 ARDUPILOT_GAZEBO_DIR="${ARDUPILOT_GAZEBO_DIR:-$REPO_PARENT/ardupilot_gazebo}"
 SITL_WORLD="${SITL_WORLD:-zephyr_runway.sdf}"
 
+# --- Cleanup stale simulation processes from previous runs ---
+echo "Cleaning up any stale simulation processes..."
+pkill -f "gz sim" 2>/dev/null || true
+pkill -f "arduplane.*--model gazebo" 2>/dev/null || true
+pkill -f "sim_vehicle.py" 2>/dev/null || true
+sleep 1
+
 # --- Validation ---
 error=0
 for d in "$ARDUPILOT_DIR" "$ARDUPILOT_GAZEBO_DIR"; do
