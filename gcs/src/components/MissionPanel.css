@@ -50,6 +50,13 @@
   line-height: 1.4;
 }
 
+.mission-error {
+  margin: 0;
+  font-size: 12px;
+  color: var(--tone-crit);
+  line-height: 1.4;
+}
+
 .mission-wp-list {
   list-style: none;
   margin: 0;

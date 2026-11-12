@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { CameraPanel } from './components/CameraPanel'
 import { DetectionPanel, type Decision } from './components/DetectionPanel'
 import { EventsPanel } from './components/EventsPanel'
@@ -65,16 +65,32 @@ export default function App({ mission: missionProp }: { mission?: Mission }) {
   const [phase, setPhase] = useState<MissionPhase>('standby')
   const [planningWaypoints, setPlanningWaypoints] = useState<LatLon[]>([])  // in-progress (orange)
   const [savedWaypoints, setSavedWaypoints] = useState<LatLon[]>([])        // confirmed after Save
+  const [uploadError, setUploadError] = useState<string | null>(null)
 
-  // Transition to complete when mock mission finishes
+  // Transition to complete only when a mock mission (mockActive was true) finishes.
+  // Without this guard, the effect fires immediately in live mode where mockActive is never true.
+  const prevMockRef = useRef(false)
   useEffect(() => {
-    if (phase === 'active' && !telemetry.mockActive) {
-      // mockActive goes false when the bridge reports the mission ended
-      // Guard: only complete if we were actually active for a moment
-      const timer = setTimeout(() => setPhase('complete'), 500)
-      return () => clearTimeout(timer)
+    if (phase === 'active') {
+      if (prevMockRef.current && !telemetry.mockActive) {
+        const timer = setTimeout(() => setPhase('complete'), 500)
+        return () => clearTimeout(timer)
+      }
+      prevMockRef.current = telemetry.mockActive
     }
   }, [phase, telemetry.mockActive])
+
+  // Transition phase on mission upload acknowledgement from ArduPilot.
+  useEffect(() => {
+    if (!telemetry.missionAck || phase !== 'uploading') return
+    if (telemetry.missionAck.success) {
+      setPhase('active')
+      setUploadError(null)
+    } else {
+      setPhase('ready')
+      setUploadError(`ArduPilot rejected the mission (code ${telemetry.missionAck.errorCode})`)
+    }
+  }, [telemetry.missionAck, phase])
 
   const handlePlan = useCallback(() => {
     setPlanningWaypoints([])
@@ -97,18 +113,20 @@ export default function App({ mission: missionProp }: { mission?: Mission }) {
   }, [savedWaypoints])
 
   const handleExecute = useCallback(() => {
-    setPhase('active')
-    telemetry.send({ type: 'execute_mock' })
-  }, [telemetry])
+    setPhase('uploading')
+    setUploadError(null)
+    telemetry.send({ type: 'upload_mission', waypoints: savedWaypoints })
+  }, [telemetry, savedWaypoints])
 
   const handleStop = useCallback(() => {
-    telemetry.send({ type: 'stop_mock' })
+    telemetry.send({ type: 'stop_mission' })
     setPhase('ready')
   }, [telemetry])
 
   const handleReset = useCallback(() => {
     setSavedWaypoints([])
     setPlanningWaypoints([])
+    setUploadError(null)
     setPhase('standby')
   }, [])
 
@@ -174,6 +192,7 @@ export default function App({ mission: missionProp }: { mission?: Mission }) {
             phase={phase}
             plannedWaypoints={phase === 'planning' ? planningWaypoints : savedWaypoints}
             mockActive={telemetry.mockActive}
+            uploadError={uploadError}
             onPlan={handlePlan}
             onSave={handleSave}
             onCancel={handleCancel}

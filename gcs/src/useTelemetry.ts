@@ -9,6 +9,7 @@ export interface TelemetryState {
   track: LatLon[]
   events: MissionEvent[]
   mockActive: boolean
+  missionAck: { success: boolean; errorCode: number } | null
   send: (msg: object) => void
 }
 
@@ -34,6 +35,7 @@ export function useTelemetry(): TelemetryState {
   const [track, setTrack] = useState<LatLon[]>([])
   const [events, setEvents] = useState<MissionEvent[]>([])
   const [mockActive, setMockActive] = useState(false)
+  const [missionAck, setMissionAck] = useState<{ success: boolean; errorCode: number } | null>(null)
 
   const wsRef = useRef<WebSocket | null>(null)
   const reconnectRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -65,24 +67,35 @@ export function useTelemetry(): TelemetryState {
 
       ws.onmessage = (e) => {
         if (!alive) return
-        let data: { uav: UavStatus; track: LatLon[]; mockActive?: boolean }
+        let data: Record<string, unknown>
         try { data = JSON.parse(e.data as string) } catch { return }
 
-        setUav(data.uav)
-        setTrack(data.track)
-        if (data.mockActive !== undefined) setMockActive(data.mockActive)
+        // Control messages from bridge (have a 'type' discriminator)
+        if (typeof data.type === 'string') {
+          if (data.type === 'mission_ack') {
+            const ack = { success: data.success as boolean, errorCode: (data.errorCode as number) ?? 0 }
+            setMissionAck(ack)
+            appendEvent(ack.success ? 'Mission uploaded — AUTO mode set' : `Mission upload failed (code ${ack.errorCode})`, ack.success ? 'ok' : 'crit')
+          }
+          return
+        }
 
-        if (data.uav.connected && !prevConnectedRef.current) {
+        const telem = data as unknown as { uav: UavStatus; track: LatLon[]; mockActive?: boolean }
+        setUav(telem.uav)
+        setTrack(telem.track)
+        if (telem.mockActive !== undefined) setMockActive(telem.mockActive)
+
+        if (telem.uav.connected && !prevConnectedRef.current) {
           appendEvent('UAV connected', 'ok')
-        } else if (!data.uav.connected && prevConnectedRef.current) {
+        } else if (!telem.uav.connected && prevConnectedRef.current) {
           appendEvent('UAV link lost', 'crit')
         }
-        prevConnectedRef.current = data.uav.connected
+        prevConnectedRef.current = telem.uav.connected
 
-        if (prevModeRef.current !== null && prevModeRef.current !== data.uav.mode) {
-          appendEvent(`Mode → ${data.uav.mode}`, 'ok')
+        if (prevModeRef.current !== null && prevModeRef.current !== telem.uav.mode) {
+          appendEvent(`Mode → ${telem.uav.mode}`, 'ok')
         }
-        prevModeRef.current = data.uav.mode
+        prevModeRef.current = telem.uav.mode
       }
 
       ws.onerror = () => {
@@ -107,5 +120,5 @@ export function useTelemetry(): TelemetryState {
     }
   }, [])
 
-  return { uav, track, events, mockActive, send }
+  return { uav, track, events, mockActive, missionAck, send }
 }

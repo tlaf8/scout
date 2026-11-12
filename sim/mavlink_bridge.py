@@ -56,6 +56,12 @@ class BridgeState:
         self.last_track_lon = None
         self.link_latency_ms = 0
         self.mock_active = False
+        # Shared MAVLink connection (set after first heartbeat so the WebSocket
+        # handler can send outgoing MAVLink commands without its own connection).
+        self.mav = None
+        # Waypoints pending upload: list of {lat, lon, alt} with home at index 0.
+        # Set by the handler; cleared by the reader on MISSION_ACK.
+        self.upload_pending: list | None = None
 
     def to_json(self):
         link_quality = "good"
@@ -138,6 +144,7 @@ async def mavlink_reader(state: BridgeState, broadcast):
     print("[bridge] Heartbeat received — SITL connected")
     state.connected = True
     state.last_heartbeat_ts = time.time()
+    state.mav = mav  # expose to WebSocket handler for outgoing commands
 
     while True:
         msg = await loop.run_in_executor(None, lambda: mav.recv_match(blocking=True, timeout=1.0))
@@ -182,6 +189,44 @@ async def mavlink_reader(state: BridgeState, broadcast):
                 pct = msg.battery_remaining
                 if 0 <= pct <= 100:
                     state.battery_pct = pct
+
+        elif t in ("MISSION_REQUEST_INT", "MISSION_REQUEST"):
+            # ArduPilot is requesting the next waypoint during upload handshake.
+            if state.upload_pending is not None:
+                seq = msg.seq
+                wps = state.upload_pending
+                if 0 <= seq < len(wps):
+                    wp = wps[seq]
+                    _seq, _wp = seq, wp
+                    await loop.run_in_executor(None, lambda: mav.mav.mission_item_int_send(
+                        1, 1,  # target sys/comp
+                        _seq,
+                        mavutil.mavlink.MAV_FRAME_GLOBAL_RELATIVE_ALT_INT,
+                        mavutil.mavlink.MAV_CMD_NAV_WAYPOINT,
+                        0,    # current (0 = not current; AUTO mode starts it)
+                        1,    # autocontinue
+                        0.0, 0.0, 0.0, float("nan"),  # hold, accept-r, pass-r, yaw
+                        int(_wp["lat"] * 1e7),
+                        int(_wp["lon"] * 1e7),
+                        float(_wp.get("alt", 100)),
+                        0,    # mission_type = main mission
+                    ))
+            continue  # skip telemetry broadcast
+
+        elif t == "MISSION_ACK":
+            if state.upload_pending is not None:
+                success = (msg.type == 0)  # MAV_MISSION_ACCEPTED = 0
+                state.upload_pending = None
+                if success:
+                    # Switch to AUTO mode (10) so ArduPlane starts the route.
+                    await loop.run_in_executor(None, lambda: mav.mav.set_mode_send(
+                        1, mavutil.mavlink.MAV_MODE_FLAG_CUSTOM_MODE_ENABLED, 10
+                    ))
+                    print("[bridge] Mission uploaded — AUTO mode set")
+                else:
+                    print(f"[bridge] Mission upload failed: ACK type {msg.type}")
+                await broadcast({"type": "mission_ack", "success": success, "errorCode": msg.type})
+            continue  # skip telemetry broadcast
 
         else:
             continue
@@ -239,6 +284,7 @@ async def run_server():
     async def handler(ws):
         nonlocal _mock_task
         clients.add(ws)
+        loop = asyncio.get_event_loop()
         print(f"[bridge] GCS connected ({len(clients)} clients)")
         try:
             await ws.send(json.dumps(state.to_json()))
@@ -247,13 +293,48 @@ async def run_server():
                     cmd = json.loads(raw)
                 except Exception:
                     continue
-                if cmd.get("type") == "execute_mock" and not state.mock_active:
-                    _mock_task = asyncio.create_task(run_mock_mission())
-                elif cmd.get("type") == "stop_mock":
+
+                cmd_type = cmd.get("type")
+
+                if cmd_type == "upload_mission":
+                    waypoints = cmd.get("waypoints", [])
+                    if not state.mav:
+                        await ws.send(json.dumps({"type": "mission_ack", "success": False, "errorCode": -1}))
+                        continue
+                    if not waypoints:
+                        continue
+                    # Seq 0 = home at current UAV position (AGL 0); seq 1..N = user waypoints at 100 m AGL
+                    home_wp = {"lat": state.lat, "lon": state.lon, "alt": 0.0}
+                    user_wps = [{"lat": w["lat"], "lon": w["lon"], "alt": float(w.get("alt", 100))} for w in waypoints]
+                    state.upload_pending = [home_wp] + user_wps
+                    count = len(state.upload_pending)
+                    mav_conn = state.mav
+                    await loop.run_in_executor(None, lambda: mav_conn.mav.mission_count_send(1, 1, count, 0))
+                    print(f"[bridge] Mission upload started — {count} items (home + {len(user_wps)} waypoints)")
+                    await broadcast({"type": "upload_started"})
+
+                elif cmd_type == "stop_mission":
+                    if state.mav:
+                        mav_conn = state.mav
+                        # RTL mode = 11 for ArduPlane
+                        await loop.run_in_executor(None, lambda: mav_conn.mav.set_mode_send(
+                            1, mavutil.mavlink.MAV_MODE_FLAG_CUSTOM_MODE_ENABLED, 11
+                        ))
+                        print("[bridge] RTL command sent")
                     if _mock_task and not _mock_task.done():
                         _mock_task.cancel()
                     state.mock_active = False
                     await broadcast(state.to_json())
+
+                elif cmd_type == "execute_mock" and not state.mock_active:
+                    _mock_task = asyncio.create_task(run_mock_mission())
+
+                elif cmd_type == "stop_mock":
+                    if _mock_task and not _mock_task.done():
+                        _mock_task.cancel()
+                    state.mock_active = False
+                    await broadcast(state.to_json())
+
         finally:
             clients.discard(ws)
             print(f"[bridge] GCS disconnected ({len(clients)} clients)")

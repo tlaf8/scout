@@ -2,12 +2,13 @@ import type { LatLon } from '../types'
 import { CloseIcon, PlayIcon, RouteIcon, StopIcon } from './Icons'
 import './MissionPanel.css'
 
-export type MissionPhase = 'standby' | 'planning' | 'ready' | 'active' | 'complete'
+export type MissionPhase = 'standby' | 'planning' | 'ready' | 'uploading' | 'active' | 'complete'
 
 interface MissionPanelProps {
   phase: MissionPhase
   plannedWaypoints: LatLon[]
   mockActive: boolean
+  uploadError?: string | null
   onPlan: () => void
   onSave: () => void
   onCancel: () => void
@@ -22,6 +23,7 @@ const PHASE_LABEL: Record<MissionPhase, string> = {
   standby: 'Standby',
   planning: 'Planning',
   ready: 'Ready',
+  uploading: 'Uploading',
   active: 'Active',
   complete: 'Complete',
 }
@@ -30,6 +32,7 @@ const PHASE_TONE: Record<MissionPhase, string> = {
   standby: '',
   planning: 'accent',
   ready: 'ok',
+  uploading: 'accent',
   active: 'ok',
   complete: 'ok',
 }
@@ -38,6 +41,7 @@ export function MissionPanel({
   phase,
   plannedWaypoints,
   mockActive,
+  uploadError,
   onPlan,
   onSave,
   onCancel,
@@ -108,31 +112,34 @@ export function MissionPanel({
         {phase === 'ready' && (
           <>
             <p className="mission-hint">
-              {plannedWaypoints.length} waypoint{plannedWaypoints.length !== 1 ? 's' : ''} planned.
+              {plannedWaypoints.length} waypoint{plannedWaypoints.length !== 1 ? 's' : ''} ready to upload.
             </p>
-            <p className="mission-note">
-              ⚠ Execution runs a demonstration route.
-              Real ArduPilot upload coming later.
-            </p>
+            {uploadError && <p className="mission-error">{uploadError}</p>}
             <div className="mission-actions">
               <button className="mission-btn" onClick={onEdit}>Edit</button>
               <button className="mission-btn mission-btn-primary" onClick={onExecute}>
                 <PlayIcon />
-                Execute
+                Upload & Fly
               </button>
             </div>
           </>
         )}
 
+        {phase === 'uploading' && (
+          <div className="mission-row">
+            <p className="mission-hint">Uploading mission to ArduPilot…</p>
+          </div>
+        )}
+
         {phase === 'active' && (
           <>
             <p className="mission-hint">
-              {mockActive ? 'Running demonstration mission…' : 'Starting…'}
+              {mockActive ? 'Demo mission running…' : 'Mission active — ArduPilot in AUTO'}
             </p>
             <div className="mission-actions">
               <button className="mission-btn mission-btn-stop" onClick={onStop}>
                 <StopIcon />
-                Stop Mission
+                RTL
               </button>
             </div>
           </>
@@ -140,7 +147,7 @@ export function MissionPanel({
 
         {phase === 'complete' && (
           <>
-            <p className="mission-hint">Demonstration mission finished.</p>
+            <p className="mission-hint">Mission complete.</p>
             <div className="mission-actions">
               <button className="mission-btn" onClick={onReset}>Reset</button>
             </div>
