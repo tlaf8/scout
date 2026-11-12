@@ -25,6 +25,11 @@ fi
 ARDUPILOT_DIR="${ARDUPILOT_DIR:-$REPO_PARENT/ardupilot}"
 ARDUPILOT_GAZEBO_DIR="${ARDUPILOT_GAZEBO_DIR:-$REPO_PARENT/ardupilot_gazebo}"
 SITL_WORLD="${SITL_WORLD:-zephyr_runway.sdf}"
+# Set SITL_NO_GAZEBO=1 to run ArduPlane SITL without Gazebo.
+# Telemetry flows immediately; Gazebo 3D visualisation is skipped.
+SITL_NO_GAZEBO="${SITL_NO_GAZEBO:-0}"
+# Home position used in standalone mode (Nose Hill Park, Calgary)
+SITL_HOME="${SITL_HOME:-51.113,-114.11,1100,0}"
 
 # --- Cleanup stale simulation processes from previous runs ---
 echo "Cleaning up any stale simulation processes..."
@@ -35,38 +40,31 @@ sleep 1
 
 # --- Validation ---
 error=0
-for d in "$ARDUPILOT_DIR" "$ARDUPILOT_GAZEBO_DIR"; do
-  if [[ ! -d "$d" ]]; then
-    echo "ERROR: not found: $d"
-    error=1
-  fi
-done
-
-if [[ ! -f "$ARDUPILOT_GAZEBO_DIR/worlds/$SITL_WORLD" ]]; then
-  echo "ERROR: world file not found: $ARDUPILOT_GAZEBO_DIR/worlds/$SITL_WORLD"
+if [[ ! -d "$ARDUPILOT_DIR" ]]; then
+  echo "ERROR: not found: $ARDUPILOT_DIR"
   error=1
 fi
-
-if [[ ! -f "$ARDUPILOT_GAZEBO_DIR/build/libArduPilotPlugin.dylib" ]]; then
-  echo "ERROR: ardupilot_gazebo plugin not built. Run: cmake --build $ARDUPILOT_GAZEBO_DIR/build"
-  error=1
-fi
-
 if [[ ! -f "$ARDUPILOT_DIR/build/sitl/bin/arduplane" ]]; then
   echo "ERROR: arduplane not built. Run: cd $ARDUPILOT_DIR && python3 waf plane"
   error=1
 fi
 
+if [[ "$SITL_NO_GAZEBO" != "1" ]]; then
+  if [[ ! -d "$ARDUPILOT_GAZEBO_DIR" ]]; then
+    echo "ERROR: not found: $ARDUPILOT_GAZEBO_DIR"
+    error=1
+  fi
+  if [[ ! -f "$ARDUPILOT_GAZEBO_DIR/worlds/$SITL_WORLD" ]]; then
+    echo "ERROR: world file not found: $ARDUPILOT_GAZEBO_DIR/worlds/$SITL_WORLD"
+    error=1
+  fi
+  if [[ ! -f "$ARDUPILOT_GAZEBO_DIR/build/libArduPilotPlugin.dylib" ]]; then
+    echo "ERROR: ardupilot_gazebo plugin not built. Run: cmake --build $ARDUPILOT_GAZEBO_DIR/build"
+    error=1
+  fi
+fi
+
 [[ $error -ne 0 ]] && exit 1
-
-GZ_PLUGIN_PATH="$ARDUPILOT_GAZEBO_DIR/build"
-GZ_RESOURCE_PATH="$ARDUPILOT_GAZEBO_DIR/models:$ARDUPILOT_GAZEBO_DIR/worlds"
-WORLD_PATH="$ARDUPILOT_GAZEBO_DIR/worlds/$SITL_WORLD"
-
-echo "Starting SCOUT SITL stack"
-echo "  World:   $SITL_WORLD"
-echo "  Plugin:  $GZ_PLUGIN_PATH"
-echo ""
 
 open_terminal() {
   local title="$1"
@@ -78,25 +76,46 @@ end tell
 APPLESCRIPT
 }
 
-# 1. Gazebo physics server
-open_terminal "gz-server" \
-  "export GZ_SIM_SYSTEM_PLUGIN_PATH='$GZ_PLUGIN_PATH'; export GZ_SIM_RESOURCE_PATH='$GZ_RESOURCE_PATH'; gz sim -s -r '$WORLD_PATH'"
+if [[ "$SITL_NO_GAZEBO" == "1" ]]; then
+  echo "Starting SCOUT SITL stack (standalone — no Gazebo)"
+  echo "  Home: $SITL_HOME"
+  echo ""
 
-sleep 2
+  # ArduPlane SITL with built-in fixed-wing FDM — sends live MAVLink telemetry immediately
+  open_terminal "ardupilot-sitl" \
+    "cd '$ARDUPILOT_DIR' && source .venv/bin/activate && python3 Tools/autotest/sim_vehicle.py -v ArduPlane -f plane -L '$SITL_HOME' --no-rebuild"
 
-# 2. Gazebo GUI (macOS requires server and GUI in separate processes)
-open_terminal "gz-gui" \
-  "export GZ_SIM_SYSTEM_PLUGIN_PATH='$GZ_PLUGIN_PATH'; export GZ_SIM_RESOURCE_PATH='$GZ_RESOURCE_PATH'; gz sim -g"
+  sleep 4
+else
+  GZ_PLUGIN_PATH="$ARDUPILOT_GAZEBO_DIR/build"
+  GZ_RESOURCE_PATH="$ARDUPILOT_GAZEBO_DIR/models:$ARDUPILOT_GAZEBO_DIR/worlds"
+  WORLD_PATH="$ARDUPILOT_GAZEBO_DIR/worlds/$SITL_WORLD"
 
-sleep 2
+  echo "Starting SCOUT SITL stack (Gazebo)"
+  echo "  World:   $SITL_WORLD"
+  echo "  Plugin:  $GZ_PLUGIN_PATH"
+  echo ""
 
-# 3. ArduPlane SITL
-open_terminal "ardupilot-sitl" \
-  "cd '$ARDUPILOT_DIR' && source .venv/bin/activate && python3 Tools/autotest/sim_vehicle.py -v ArduPlane -f gazebo-zephyr --model gazebo --no-rebuild --console"
+  # 1. Gazebo physics server
+  open_terminal "gz-server" \
+    "export GZ_SIM_SYSTEM_PLUGIN_PATH='$GZ_PLUGIN_PATH'; export GZ_SIM_RESOURCE_PATH='$GZ_RESOURCE_PATH'; gz sim -s -r '$WORLD_PATH'"
 
-sleep 6
+  sleep 2
 
-# 4. MAVLink → WebSocket bridge (port 8765)
+  # 2. Gazebo GUI (macOS requires server and GUI in separate processes)
+  open_terminal "gz-gui" \
+    "export GZ_SIM_SYSTEM_PLUGIN_PATH='$GZ_PLUGIN_PATH'; export GZ_SIM_RESOURCE_PATH='$GZ_RESOURCE_PATH'; gz sim -g"
+
+  sleep 2
+
+  # 3. ArduPlane SITL
+  open_terminal "ardupilot-sitl" \
+    "cd '$ARDUPILOT_DIR' && source .venv/bin/activate && python3 Tools/autotest/sim_vehicle.py -v ArduPlane -f gazebo-zephyr --model gazebo --no-rebuild --console"
+
+  sleep 6
+fi
+
+# MAVLink → WebSocket bridge (port 8765) — always last
 open_terminal "mavlink-bridge" \
   "cd '$SCOUT_DIR' && source '$ARDUPILOT_DIR/.venv/bin/activate' && python3 sim/mavlink_bridge.py"
 
