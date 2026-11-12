@@ -19,6 +19,7 @@ import time
 from pymavlink import mavutil
 import websockets
 import websockets.server
+from mock_mission import WAYPOINTS, ALTITUDE_M, SPEED_MPS, segment_m, bearing as mock_bearing
 
 SITL_HOST = "127.0.0.1"
 SITL_PORT = 5760
@@ -54,6 +55,7 @@ class BridgeState:
         self.last_track_lat = None
         self.last_track_lon = None
         self.link_latency_ms = 0
+        self.mock_active = False
 
     def to_json(self):
         link_quality = "good"
@@ -64,6 +66,7 @@ class BridgeState:
             link_quality = "weak"
 
         return {
+            "mockActive": self.mock_active,
             "uav": {
                 "connected": self.connected,
                 "batteryPct": self.battery_pct,
@@ -179,6 +182,7 @@ async def mavlink_reader(state: BridgeState, broadcast):
 async def run_server():
     state = BridgeState()
     clients: set = set()
+    _mock_task: asyncio.Task | None = None
 
     async def broadcast(payload: dict):
         if not clients:
@@ -186,12 +190,60 @@ async def run_server():
         msg = json.dumps(payload)
         await asyncio.gather(*[c.send(msg) for c in list(clients)], return_exceptions=True)
 
+    async def run_mock_mission():
+        nonlocal _mock_task
+        state.mock_active = True
+        state.connected = True
+        state.gps_fix = "ok"
+        state.hdop = 0.8
+        state.accuracy_m = 1.5
+        state.alt_agl_m = ALTITUDE_M
+        state.ground_speed_mps = SPEED_MPS
+        state.mode = "Auto"
+        print("[bridge] Mock mission started")
+        try:
+            for i in range(len(WAYPOINTS) - 1):
+                a, b = WAYPOINTS[i], WAYPOINTS[i + 1]
+                dist = segment_m(a, b)
+                steps = max(2, int(dist / SPEED_MPS / 0.5))
+                hdg = mock_bearing(a, b)
+                for step in range(steps + 1):
+                    t = step / steps
+                    state.lat = a[0] + (b[0] - a[0]) * t
+                    state.lon = a[1] + (b[1] - a[1]) * t
+                    state.heading_deg = hdg
+                    state.last_heartbeat_ts = time.time()
+                    state.update_track()
+                    await broadcast(state.to_json())
+                    await asyncio.sleep(0.5)
+        except asyncio.CancelledError:
+            print("[bridge] Mock mission cancelled")
+        finally:
+            state.mock_active = False
+            state.mode = "Manual"
+            state.ground_speed_mps = 0.0
+            _mock_task = None
+            await broadcast(state.to_json())
+            print("[bridge] Mock mission ended")
+
     async def handler(ws):
+        nonlocal _mock_task
         clients.add(ws)
         print(f"[bridge] GCS connected ({len(clients)} clients)")
         try:
             await ws.send(json.dumps(state.to_json()))
-            await ws.wait_closed()
+            async for raw in ws:
+                try:
+                    cmd = json.loads(raw)
+                except Exception:
+                    continue
+                if cmd.get("type") == "execute_mock" and not state.mock_active:
+                    _mock_task = asyncio.create_task(run_mock_mission())
+                elif cmd.get("type") == "stop_mock":
+                    if _mock_task and not _mock_task.done():
+                        _mock_task.cancel()
+                    state.mock_active = False
+                    await broadcast(state.to_json())
         finally:
             clients.discard(ws)
             print(f"[bridge] GCS disconnected ({len(clients)} clients)")
