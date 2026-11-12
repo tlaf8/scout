@@ -115,17 +115,27 @@ async def mavlink_reader(state: BridgeState, broadcast):
     """Connect to SITL and feed state from MAVLink messages."""
     loop = asyncio.get_event_loop()
 
-    def connect():
-        print(f"[bridge] Connecting to SITL at {SITL_HOST}:{SITL_PORT}...")
+    def connect_once():
         mav = mavutil.mavlink_connection(
             f"tcp:{SITL_HOST}:{SITL_PORT}",
             autoreconnect=True,
         )
-        mav.wait_heartbeat(timeout=30)
-        print("[bridge] Heartbeat received — SITL connected")
+        # ArduPlane SITL waits for SYSTEM_TIME to set its internal clock bits before
+        # sending heartbeats. Without MAVProxy, nothing sends this — so we do it here.
+        mav.mav.system_time_send(int(time.time() * 1e6), 0)
+        mav.wait_heartbeat(timeout=10)
         return mav
 
-    mav = await loop.run_in_executor(None, connect)
+    # Retry until SITL is up — bridge starts before or alongside SITL.
+    mav = None
+    while mav is None:
+        print(f"[bridge] Connecting to SITL at {SITL_HOST}:{SITL_PORT}...")
+        try:
+            mav = await loop.run_in_executor(None, connect_once)
+        except Exception as e:
+            print(f"[bridge] SITL not ready ({e}) — retrying in 1s")
+            await asyncio.sleep(1)
+    print("[bridge] Heartbeat received — SITL connected")
     state.connected = True
     state.last_heartbeat_ts = time.time()
 

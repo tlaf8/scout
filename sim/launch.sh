@@ -81,11 +81,20 @@ if [[ "$SITL_NO_GAZEBO" == "1" ]]; then
   echo "  Home: $SITL_HOME"
   echo ""
 
-  # ArduPlane SITL with built-in fixed-wing FDM — sends live MAVLink telemetry immediately
+  # ArduPlane SITL in its own terminal — lives as long as the window is open.
+  # The bridge sends SYSTEM_TIME on first connect to kick arduplane's clock init.
   open_terminal "ardupilot-sitl" \
-    "cd '$ARDUPILOT_DIR' && source .venv/bin/activate && python3 Tools/autotest/sim_vehicle.py -v ArduPlane -f plane -L '$SITL_HOME' --no-rebuild"
-
-  sleep 4
+    "'$ARDUPILOT_DIR/build/sitl/bin/arduplane' --home '$SITL_HOME' --model plane --serial0 tcp:5760"
+  sleep 1
+  open_terminal "mavlink-bridge" \
+    "cd '$SCOUT_DIR' && source '$ARDUPILOT_DIR/.venv/bin/activate' && python3 sim/mavlink_bridge.py"
+  # Bridge is already started in the terminal above; skip the separate bridge open_terminal.
+  echo "Processes launched. Start the GCS with:"
+  echo "  cd gcs && npm run dev"
+  echo ""
+  echo "GCS:    http://localhost:5173"
+  echo "Bridge: ws://localhost:8765"
+  exit 0
 else
   GZ_PLUGIN_PATH="$ARDUPILOT_GAZEBO_DIR/build"
   GZ_RESOURCE_PATH="$ARDUPILOT_GAZEBO_DIR/models:$ARDUPILOT_GAZEBO_DIR/worlds"
