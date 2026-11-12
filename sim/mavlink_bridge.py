@@ -199,12 +199,8 @@ async def mavlink_reader(state: BridgeState, broadcast):
                     wp = wps[seq]
                     _seq, _wp = seq, wp
                     wp_cmd = _wp.get("cmd", "WAYPOINT")
-                    if wp_cmd == "TAKEOFF":
-                        cmd_code = mavutil.mavlink.MAV_CMD_NAV_TAKEOFF
-                    elif wp_cmd == "RTL":
-                        cmd_code = mavutil.mavlink.MAV_CMD_NAV_RETURN_TO_LAUNCH
-                    else:
-                        cmd_code = mavutil.mavlink.MAV_CMD_NAV_WAYPOINT
+                    cmd_code = (mavutil.mavlink.MAV_CMD_NAV_TAKEOFF if wp_cmd == "TAKEOFF"
+                                else mavutil.mavlink.MAV_CMD_NAV_WAYPOINT)
                     # TAKEOFF param1 = minimum pitch (degrees).
                     p1 = 15.0 if wp_cmd == "TAKEOFF" else 0.0
                     await loop.run_in_executor(None, lambda: mav.mav.mission_item_int_send(
@@ -324,17 +320,15 @@ async def run_server():
                         continue
                     # Seq 0 = home (AGL 0).
                     # Seq 1 = TAKEOFF to 50 m AGL — fixed-wing must have this before NAV_WAYPOINT items.
-                    # Seq 2..N = user waypoints at 100 m AGL.
-                    # Seq N+1 = RETURN_TO_LAUNCH so ArduPilot RTLs when done instead of loitering.
+                    # Seq 2+ = user waypoints at 100 m AGL.
                     home_wp = {"lat": state.lat, "lon": state.lon, "alt": 0.0}
                     takeoff_wp = {"lat": state.lat, "lon": state.lon, "alt": 50.0, "cmd": "TAKEOFF"}
                     user_wps = [{"lat": w["lat"], "lon": w["lon"], "alt": float(w.get("alt", 100))} for w in waypoints]
-                    rtl_wp = {"lat": 0.0, "lon": 0.0, "alt": 0.0, "cmd": "RTL"}
-                    state.upload_pending = [home_wp, takeoff_wp] + user_wps + [rtl_wp]
+                    state.upload_pending = [home_wp, takeoff_wp] + user_wps
                     count = len(state.upload_pending)
                     mav_conn = state.mav
                     await loop.run_in_executor(None, lambda: mav_conn.mav.mission_count_send(1, 1, count, 0))
-                    print(f"[bridge] Mission upload started — {count} items (home + takeoff + {len(user_wps)} waypoints + RTL)")
+                    print(f"[bridge] Mission upload started — {count} items (home + takeoff + {len(user_wps)} waypoints)")
                     await broadcast({"type": "upload_started"})
 
                 elif cmd_type == "stop_mission":
