@@ -3,13 +3,14 @@ import { LayersIcon, MinusIcon, NorthIcon, PlaneIcon, PlusIcon } from '../compon
 import { OfflineMap, type MapHandle, type OfflineMapProps } from './OfflineMap'
 import './MapPanel.css'
 
-export function MapPanel(props: Omit<OfflineMapProps, 'ref'>) {
+export function MapPanel(props: Omit<OfflineMapProps, 'ref'> & { planningActive?: boolean }) {
+  const { planningActive, ...offlineProps } = props
   const mapRef = useRef<MapHandle>(null)
   const [legendOpen, setLegendOpen] = useState(true)
 
   return (
-    <section className="panel map-panel" aria-label="Mission map">
-      <OfflineMap ref={mapRef} {...props} />
+    <section className={`panel map-panel${planningActive ? ' map-panel-planning' : ''}`} aria-label="Mission map">
+      <OfflineMap ref={mapRef} {...offlineProps} />
 
       <div className="map-modes" role="group" aria-label="Map mode">
         <button type="button" aria-pressed="true">
@@ -19,6 +20,10 @@ export function MapPanel(props: Omit<OfflineMapProps, 'ref'>) {
           Satellite
         </button>
       </div>
+
+      {planningActive && (
+        <div className="map-planning-banner">Planning mode — click to add waypoints</div>
+      )}
 
       {legendOpen && (
         <ul className="map-legend" aria-label="Map legend">

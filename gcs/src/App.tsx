@@ -1,13 +1,14 @@
-import { useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { CameraPanel } from './components/CameraPanel'
 import { DetectionPanel, type Decision } from './components/DetectionPanel'
 import { EventsPanel } from './components/EventsPanel'
 import { Header } from './components/Header'
 import { Instruments } from './components/Instruments'
+import { MissionPanel, type MissionPhase } from './components/MissionPanel'
 import { Sidebar } from './components/Sidebar'
 import { MapPanel } from './map/MapPanel'
 import { staticMission } from './mock/staticMission'
-import type { Mission, Payload } from './types'
+import type { LatLon, Mission, Payload } from './types'
 import { useTelemetry } from './useTelemetry'
 import './App.css'
 
@@ -16,7 +17,7 @@ const LIVE_BASE: Mission = {
   state: 'STANDBY',
   now: new Date().toISOString(),
   timeZone: 'America/Edmonton',
-  uav: staticMission.uav,   // overwritten by telemetry below
+  uav: staticMission.uav,
   payload: {
     rgb: { state: 'offline', resolution: '—', fps: 0 },
     thermal: { state: 'not-fitted' },
@@ -42,15 +43,80 @@ const isDemo = new URLSearchParams(window.location.search).get('demo') === 'true
 
 export default function App({ mission: missionProp }: { mission?: Mission }) {
   const telemetry = useTelemetry()
+
+  // --- Mission planning state ---
+  const [phase, setPhase] = useState<MissionPhase>('standby')
+  const [planningWaypoints, setPlanningWaypoints] = useState<LatLon[]>([])  // in-progress (orange)
+  const [savedWaypoints, setSavedWaypoints] = useState<LatLon[]>([])        // confirmed after Save
+
+  // Transition to complete when mock mission finishes
+  useEffect(() => {
+    if (phase === 'active' && !telemetry.mockActive) {
+      // mockActive goes false when the bridge reports the mission ended
+      // Guard: only complete if we were actually active for a moment
+      const timer = setTimeout(() => setPhase('complete'), 500)
+      return () => clearTimeout(timer)
+    }
+  }, [phase, telemetry.mockActive])
+
+  const handlePlan = useCallback(() => {
+    setPlanningWaypoints([])
+    setPhase('planning')
+  }, [])
+
+  const handleSave = useCallback(() => {
+    setSavedWaypoints(planningWaypoints)
+    setPhase('ready')
+  }, [planningWaypoints])
+
+  const handleCancel = useCallback(() => {
+    setPlanningWaypoints([])
+    setPhase('standby')
+  }, [])
+
+  const handleEdit = useCallback(() => {
+    setPlanningWaypoints(savedWaypoints)
+    setPhase('planning')
+  }, [savedWaypoints])
+
+  const handleExecute = useCallback(() => {
+    setPhase('active')
+    telemetry.send({ type: 'execute_mock' })
+  }, [telemetry])
+
+  const handleStop = useCallback(() => {
+    telemetry.send({ type: 'stop_mock' })
+    setPhase('ready')
+  }, [telemetry])
+
+  const handleReset = useCallback(() => {
+    setSavedWaypoints([])
+    setPlanningWaypoints([])
+    setPhase('standby')
+  }, [])
+
+  const handleRemoveWaypoint = useCallback((index: number) => {
+    setPlanningWaypoints((prev) => prev.filter((_, i) => i !== index))
+  }, [])
+
+  const handleMapClick = useCallback((ll: LatLon) => {
+    setPlanningWaypoints((prev) => [...prev, ll])
+  }, [])
+
+  // --- Mission data ---
   const base = missionProp ?? (isDemo ? staticMission : LIVE_BASE)
   const mission: Mission = {
     ...base,
+    name: phase === 'standby' ? 'SCOUT' : phase === 'planning' ? 'Planning…' : 'SAR Mission',
+    state: phase.toUpperCase(),
     now: new Date().toISOString(),
     uav: telemetry.uav,
     payload: isDemo ? base.payload : payloadFromConnection(telemetry.uav.connected),
     track: telemetry.track.length > 0 ? telemetry.track : base.track,
     detections: isDemo ? base.detections : [],
     events: telemetry.events.length > 0 ? telemetry.events : base.events,
+    // Show saved waypoints on map when ready/active/complete
+    waypoints: phase === 'ready' || phase === 'active' || phase === 'complete' ? savedWaypoints : [],
   }
 
   const [index, setIndex] = useState(0)
@@ -79,10 +145,27 @@ export default function App({ mission: missionProp }: { mission?: Mission }) {
             waypoints={mission.waypoints}
             detections={mission.detections.filter((d) => decisions[d.id] !== 'dismissed')}
             selectedId={detection?.id}
+            planningWaypoints={phase === 'planning' ? planningWaypoints : []}
+            planning={phase === 'planning'}
+            onMapClick={handleMapClick}
+            planningActive={phase === 'planning'}
           />
         </div>
 
         <div className="right-column">
+          <MissionPanel
+            phase={phase}
+            plannedWaypoints={phase === 'planning' ? planningWaypoints : savedWaypoints}
+            mockActive={telemetry.mockActive}
+            onPlan={handlePlan}
+            onSave={handleSave}
+            onCancel={handleCancel}
+            onEdit={handleEdit}
+            onExecute={handleExecute}
+            onStop={handleStop}
+            onReset={handleReset}
+            onRemoveWaypoint={handleRemoveWaypoint}
+          />
           <DetectionPanel
             detections={mission.detections}
             index={index}

@@ -2,7 +2,7 @@ import type { Feature, FeatureCollection } from 'geojson'
 import { addProtocol, Map as MapLibreMap, Marker, ScaleControl, type GeoJSONSource } from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import { Protocol } from 'pmtiles'
-import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
+import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
 import { cameraFootprint } from '../geometry'
 import type { Detection, LatLon } from '../types'
 import { OFFLINE_MAP_BOUNDS, offlineMapAvailable, offlineStyle } from './offlineStyle'
@@ -20,6 +20,12 @@ export interface OfflineMapProps {
   waypoints: LatLon[]
   detections: Detection[]
   selectedId?: string
+  /** Orange in-progress waypoints shown while in planning mode. */
+  planningWaypoints?: LatLon[]
+  /** True while the user is placing waypoints; cursor becomes crosshair. */
+  planning?: boolean
+  /** Called with the clicked map coordinate when planning is true. */
+  onMapClick?: (ll: LatLon) => void
   ref?: Ref<MapHandle>
 }
 
@@ -38,6 +44,10 @@ function point(p: LatLon, properties: Record<string, unknown> = {}): Feature {
 
 function collection(features: Feature[]): FeatureCollection {
   return { type: 'FeatureCollection', features }
+}
+
+function emptyCollection(): FeatureCollection {
+  return { type: 'FeatureCollection', features: [] }
 }
 
 function targetData(detections: Detection[], selectedId?: string) {
@@ -60,9 +70,21 @@ function targetLabelElement(): HTMLElement {
   return el
 }
 
-export function OfflineMap({ uav, camera, track, waypoints, detections, selectedId, ref }: OfflineMapProps) {
+export function OfflineMap({
+  uav,
+  camera,
+  track,
+  waypoints,
+  detections,
+  selectedId,
+  planningWaypoints,
+  planning,
+  onMapClick,
+  ref,
+}: OfflineMapProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<MapLibreMap | null>(null)
+  const uavMarkerRef = useRef<Marker | null>(null)
   const targetLabelRef = useRef<Marker | null>(null)
   const [status, setStatus] = useState<'checking' | 'ready' | 'missing'>('checking')
 
@@ -87,7 +109,6 @@ export function OfflineMap({ uav, camera, track, waypoints, detections, selected
       registerPmtilesProtocol()
 
       const [[west, south], [east, north]] = OFFLINE_MAP_BOUNDS
-      // Frame the whole mission, leaving room for the overlaid legend and controls.
       const points = [uav.position, ...track, ...detections.map((d) => d.estimatedPosition)]
       const lats = points.map((p) => p.lat)
       const lons = points.map((p) => p.lon)
@@ -126,6 +147,15 @@ export function OfflineMap({ uav, camera, track, waypoints, detections, selected
         })
         map.addSource('waypoints', { type: 'geojson', data: collection(waypoints.map((w) => point(w))) })
         map.addSource('targets', { type: 'geojson', data: targetData(detections, selectedId) })
+        // Planning mode sources
+        map.addSource('planning-route', {
+          type: 'geojson',
+          data: emptyCollection(),
+        })
+        map.addSource('planning-waypoints', {
+          type: 'geojson',
+          data: emptyCollection(),
+        })
 
         map.addLayer({ id: 'footprint-fill', type: 'fill', source: 'footprint', paint: { 'fill-color': '#2d7ff9', 'fill-opacity': 0.28 } })
         map.addLayer({ id: 'footprint-line', type: 'line', source: 'footprint', paint: { 'line-color': '#5aa0ff', 'line-width': 1, 'line-opacity': 0.7 } })
@@ -141,6 +171,26 @@ export function OfflineMap({ uav, camera, track, waypoints, detections, selected
           type: 'circle',
           source: 'waypoints',
           paint: { 'circle-radius': 5, 'circle-color': '#0b1424', 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2 },
+        })
+        // Planning route line (orange dashed)
+        map.addLayer({
+          id: 'planning-route-line',
+          type: 'line',
+          source: 'planning-route',
+          layout: { 'line-cap': 'round', 'line-join': 'round' },
+          paint: { 'line-color': '#f97316', 'line-width': 2, 'line-dasharray': [3, 2] },
+        })
+        // Planning waypoints (orange circles)
+        map.addLayer({
+          id: 'planning-waypoints-circle',
+          type: 'circle',
+          source: 'planning-waypoints',
+          paint: {
+            'circle-radius': 6,
+            'circle-color': '#f97316',
+            'circle-stroke-color': '#fff',
+            'circle-stroke-width': 2,
+          },
         })
         map.addLayer({
           id: 'targets-halo',
@@ -171,7 +221,10 @@ export function OfflineMap({ uav, camera, track, waypoints, detections, selected
           paint: { 'circle-radius': ['case', ['get', 'selected'], 5, 3], 'circle-color': '#ef4444' },
         })
 
-        new Marker({ element: uavElement(uav.headingDeg) }).setLngLat(coord(uav.position)).addTo(map)
+        uavMarkerRef.current = new Marker({ element: uavElement(uav.headingDeg) })
+          .setLngLat(coord(uav.position))
+          .addTo(map)
+
         const selected = detections.find((d) => d.id === selectedId)
         if (selected) {
           targetLabelRef.current = new Marker({ element: targetLabelElement(), anchor: 'left', offset: [22, 0] })
@@ -185,11 +238,49 @@ export function OfflineMap({ uav, camera, track, waypoints, detections, selected
       cancelled = true
       mapRef.current?.remove()
       mapRef.current = null
+      uavMarkerRef.current = null
       targetLabelRef.current = null
     }
-    // The static data is fixed for the lifetime of the map; selection is handled below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  // Update UAV marker position and heading.
+  useEffect(() => {
+    const marker = uavMarkerRef.current
+    if (!marker) return
+    marker.setLngLat(coord(uav.position))
+    const svg = marker.getElement().querySelector('svg') as SVGElement | null
+    if (svg) svg.style.transform = `rotate(${uav.headingDeg}deg)`
+  }, [uav.position.lat, uav.position.lon, uav.headingDeg])
+
+  // Update track.
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !map.isStyleLoaded()) return
+    ;(map.getSource('track') as GeoJSONSource | undefined)?.setData(
+      collection([{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: track.map(coord) } }])
+    )
+  }, [track])
+
+  // Update confirmed waypoints.
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !map.isStyleLoaded()) return
+    ;(map.getSource('waypoints') as GeoJSONSource | undefined)?.setData(collection(waypoints.map((w) => point(w))))
+  }, [waypoints])
+
+  // Update planning waypoints and route line.
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !map.isStyleLoaded()) return
+    const pts = planningWaypoints ?? []
+    ;(map.getSource('planning-waypoints') as GeoJSONSource | undefined)?.setData(collection(pts.map((w) => point(w))))
+    ;(map.getSource('planning-route') as GeoJSONSource | undefined)?.setData(
+      pts.length >= 2
+        ? { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: pts.map(coord) } }
+        : emptyCollection()
+    )
+  }, [planningWaypoints])
 
   // Follow the selected detection.
   useEffect(() => {
@@ -200,9 +291,28 @@ export function OfflineMap({ uav, camera, track, waypoints, detections, selected
     if (selected) targetLabelRef.current?.setLngLat(coord(selected.estimatedPosition))
   }, [detections, selectedId])
 
+  // Click handler for planning mode.
+  const stableOnMapClick = useCallback(
+    (ll: LatLon) => onMapClick?.(ll),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [onMapClick]
+  )
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !planning) return
+    const onClick = (e: { lngLat: { lat: number; lng: number } }) => {
+      stableOnMapClick({ lat: e.lngLat.lat, lon: e.lngLat.lng })
+    }
+    map.on('click', onClick)
+    return () => { map.off('click', onClick) }
+  }, [planning, stableOnMapClick])
+
   return (
     <div className="offline-map">
-      <div ref={containerRef} className="offline-map-canvas" />
+      <div
+        ref={containerRef}
+        className={`offline-map-canvas${planning ? ' planning-cursor' : ''}`}
+      />
       {status === 'missing' && (
         <div className="offline-map-missing">
           <strong>Offline map data not found</strong>

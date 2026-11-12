@@ -221,6 +221,26 @@ export const NorthIcon = (p: IconProps) => (
   </Icon>
 )
 
+export const PlayIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M6 4l13 8-13 8V4Z" fill="currentColor" stroke="none" />
+  </Icon>
+)
+
+export const StopIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor" stroke="none" />
+  </Icon>
+)
+
+export const RouteIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <circle cx="5" cy="6" r="2" />
+    <circle cx="19" cy="18" r="2" />
+    <path d="M5 8v3a3 3 0 0 0 3 3h8a3 3 0 0 1 3 3v1" />
+  </Icon>
+)
+
 export const EventsIcon = (p: IconProps) => (
   <Icon {...p}>
     <circle cx="12" cy="8" r="3.5" />

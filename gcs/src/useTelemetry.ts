@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { LatLon, MissionEvent, UavStatus } from './types'
 
 const WS_URL = 'ws://localhost:8765'
@@ -8,6 +8,8 @@ export interface TelemetryState {
   uav: UavStatus
   track: LatLon[]
   events: MissionEvent[]
+  mockActive: boolean
+  send: (msg: object) => void
 }
 
 const DISCONNECTED_UAV: UavStatus = {
@@ -31,6 +33,7 @@ export function useTelemetry(): TelemetryState {
   const [uav, setUav] = useState<UavStatus>(DISCONNECTED_UAV)
   const [track, setTrack] = useState<LatLon[]>([])
   const [events, setEvents] = useState<MissionEvent[]>([])
+  const [mockActive, setMockActive] = useState(false)
 
   const wsRef = useRef<WebSocket | null>(null)
   const reconnectRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -40,6 +43,12 @@ export function useTelemetry(): TelemetryState {
   const appendEvent = (message: string, tone: MissionEvent['tone'] = 'ok') => {
     setEvents((prev) => [...prev, makeEvent(message, tone)])
   }
+
+  const send = useCallback((msg: object) => {
+    if (wsRef.current?.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify(msg))
+    }
+  }, [])
 
   useEffect(() => {
     let alive = true
@@ -56,13 +65,13 @@ export function useTelemetry(): TelemetryState {
 
       ws.onmessage = (e) => {
         if (!alive) return
-        let data: { uav: UavStatus; track: LatLon[] }
+        let data: { uav: UavStatus; track: LatLon[]; mockActive?: boolean }
         try { data = JSON.parse(e.data as string) } catch { return }
 
         setUav(data.uav)
         setTrack(data.track)
+        if (data.mockActive !== undefined) setMockActive(data.mockActive)
 
-        // connection state change events
         if (data.uav.connected && !prevConnectedRef.current) {
           appendEvent('UAV connected', 'ok')
         } else if (!data.uav.connected && prevConnectedRef.current) {
@@ -70,7 +79,6 @@ export function useTelemetry(): TelemetryState {
         }
         prevConnectedRef.current = data.uav.connected
 
-        // mode change events
         if (prevModeRef.current !== null && prevModeRef.current !== data.uav.mode) {
           appendEvent(`Mode → ${data.uav.mode}`, 'ok')
         }
@@ -84,6 +92,7 @@ export function useTelemetry(): TelemetryState {
       ws.onclose = () => {
         if (!alive) return
         setUav(DISCONNECTED_UAV)
+        setMockActive(false)
         appendEvent('Bridge disconnected — retrying…', 'warn')
         reconnectRef.current = setTimeout(connect, RECONNECT_DELAY_MS)
       }
@@ -98,5 +107,5 @@ export function useTelemetry(): TelemetryState {
     }
   }, [])
 
-  return { uav, track, events }
+  return { uav, track, events, mockActive, send }
 }

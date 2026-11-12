@@ -13,6 +13,32 @@
   background: #0a1220;
 }
 
+.offline-map-canvas.planning-cursor,
+.offline-map-canvas.planning-cursor .maplibregl-canvas {
+  cursor: crosshair !important;
+}
+
+.map-panel-planning {
+  outline: 2px solid #f97316;
+  outline-offset: -2px;
+}
+
+.map-planning-banner {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 10;
+  background: rgba(249, 115, 22, 0.92);
+  color: #fff;
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 5px 14px;
+  border-radius: 20px;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
 .offline-map-missing {
   position: absolute;
   inset: 0;
