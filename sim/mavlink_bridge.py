@@ -214,7 +214,7 @@ async def mavlink_reader(state: BridgeState, broadcast):
                         cmd_code,
                         0,    # current (0 = not current; AUTO mode starts it)
                         1,    # autocontinue
-                        p1, 0.0, 0.0, float("nan"),  # pitch/hold, accept-r, pass-r, yaw
+                        p1, 0.0, 0.0, 0.0,  # pitch/hold, accept-r, pass-r, yaw (0 = don't change)
                         int(_wp["lat"] * 1e7),
                         int(_wp["lon"] * 1e7),
                         float(_wp.get("alt", 100)),
