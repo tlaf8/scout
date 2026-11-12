@@ -16,7 +16,7 @@ interface Props {
 function FeedPlaceholder() {
   return (
     <div className="feed-placeholder">
-      <span>RGB camera feed</span>
+      <span></span>
     </div>
   )
 }

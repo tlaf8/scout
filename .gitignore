@@ -135,3 +135,6 @@ CLAUDE.md
 *.mbtiles
 gcs/public/map/
 gcs/public/local/
+dumpcore.sh_*
+dumpstack.sh_*
+terrain/
