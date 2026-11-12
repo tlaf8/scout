@@ -1,0 +1,102 @@
+import { useEffect, useRef, useState } from 'react'
+import type { LatLon, MissionEvent, UavStatus } from './types'
+
+const WS_URL = 'ws://localhost:8765'
+const RECONNECT_DELAY_MS = 2000
+
+export interface TelemetryState {
+  uav: UavStatus
+  track: LatLon[]
+  events: MissionEvent[]
+}
+
+const DISCONNECTED_UAV: UavStatus = {
+  connected: false,
+  batteryPct: 0,
+  batteryMinutes: 0,
+  gps: { fix: 'lost', hdop: 99.9, accuracyM: 99.9 },
+  position: { lat: 0, lon: 0 },
+  altitudeAglM: 0,
+  groundSpeedMps: 0,
+  headingDeg: 0,
+  link: { quality: 'lost', latencyMs: 0 },
+  mode: 'No link',
+}
+
+function makeEvent(message: string, tone: MissionEvent['tone'] = 'ok'): MissionEvent {
+  return { id: `evt-live-${Date.now()}`, time: new Date().toISOString(), tone, message }
+}
+
+export function useTelemetry(): TelemetryState {
+  const [uav, setUav] = useState<UavStatus>(DISCONNECTED_UAV)
+  const [track, setTrack] = useState<LatLon[]>([])
+  const [events, setEvents] = useState<MissionEvent[]>([])
+
+  const wsRef = useRef<WebSocket | null>(null)
+  const reconnectRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const prevModeRef = useRef<string | null>(null)
+  const prevConnectedRef = useRef<boolean>(false)
+
+  const appendEvent = (message: string, tone: MissionEvent['tone'] = 'ok') => {
+    setEvents((prev) => [...prev, makeEvent(message, tone)])
+  }
+
+  useEffect(() => {
+    let alive = true
+
+    function connect() {
+      if (!alive) return
+      const ws = new WebSocket(WS_URL)
+      wsRef.current = ws
+
+      ws.onopen = () => {
+        if (!alive) { ws.close(); return }
+        appendEvent('Bridge connected — telemetry live', 'ok')
+      }
+
+      ws.onmessage = (e) => {
+        if (!alive) return
+        let data: { uav: UavStatus; track: LatLon[] }
+        try { data = JSON.parse(e.data as string) } catch { return }
+
+        setUav(data.uav)
+        setTrack(data.track)
+
+        // connection state change events
+        if (data.uav.connected && !prevConnectedRef.current) {
+          appendEvent('UAV connected', 'ok')
+        } else if (!data.uav.connected && prevConnectedRef.current) {
+          appendEvent('UAV link lost', 'crit')
+        }
+        prevConnectedRef.current = data.uav.connected
+
+        // mode change events
+        if (prevModeRef.current !== null && prevModeRef.current !== data.uav.mode) {
+          appendEvent(`Mode → ${data.uav.mode}`, 'ok')
+        }
+        prevModeRef.current = data.uav.mode
+      }
+
+      ws.onerror = () => {
+        // handled by onclose
+      }
+
+      ws.onclose = () => {
+        if (!alive) return
+        setUav(DISCONNECTED_UAV)
+        appendEvent('Bridge disconnected — retrying…', 'warn')
+        reconnectRef.current = setTimeout(connect, RECONNECT_DELAY_MS)
+      }
+    }
+
+    connect()
+
+    return () => {
+      alive = false
+      if (reconnectRef.current) clearTimeout(reconnectRef.current)
+      wsRef.current?.close()
+    }
+  }, [])
+
+  return { uav, track, events }
+}

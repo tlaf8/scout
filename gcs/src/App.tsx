@@ -8,9 +8,22 @@ import { Sidebar } from './components/Sidebar'
 import { MapPanel } from './map/MapPanel'
 import { staticMission } from './mock/staticMission'
 import type { Mission } from './types'
+import { useTelemetry } from './useTelemetry'
 import './App.css'
 
-export default function App({ mission = staticMission }: { mission?: Mission }) {
+export default function App({ mission: missionProp }: { mission?: Mission }) {
+  const telemetry = useTelemetry()
+  const base = missionProp ?? staticMission
+  const mission: Mission = {
+    ...base,
+    now: new Date().toISOString(),
+    uav: telemetry.uav,
+    track: telemetry.track.length > 0 ? telemetry.track : base.track,
+    events: telemetry.events.length > 0
+      ? [...base.events, ...telemetry.events]
+      : base.events,
+  }
+
   const [index, setIndex] = useState(0)
   const [decisions, setDecisions] = useState<Record<string, Decision>>({})
   const detection = mission.detections[index]
