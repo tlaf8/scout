@@ -8,22 +8,39 @@ import { MissionPanel, type MissionPhase } from './components/MissionPanel'
 import { Sidebar } from './components/Sidebar'
 import { MapPanel } from './map/MapPanel'
 import { staticMission } from './mock/staticMission'
-import type { LatLon, Mission, Payload } from './types'
+import type { LatLon, Mission, Payload, UavStatus } from './types'
 import { useTelemetry } from './useTelemetry'
 import './App.css'
+
+// Camera optics config — matches the Scout UAV's RGB camera
+const CAMERA_CONFIG = { src: '', halfFovDeg: 24, rangeM: 260 } as const
+
+// Initial UAV state shown before the bridge connects (matches DISCONNECTED_UAV in useTelemetry)
+const OFFLINE_UAV: UavStatus = {
+  connected: false,
+  batteryPct: 0,
+  batteryMinutes: 0,
+  gps: { fix: 'lost', hdop: 99.9, accuracyM: 99.9 },
+  position: { lat: 51.113, lon: -114.11 },
+  altitudeAglM: 0,
+  groundSpeedMps: 0,
+  headingDeg: 0,
+  link: { quality: 'lost', latencyMs: 0 },
+  mode: 'No link',
+}
 
 const LIVE_BASE: Mission = {
   name: 'SCOUT',
   state: 'STANDBY',
   now: new Date().toISOString(),
   timeZone: 'America/Edmonton',
-  uav: staticMission.uav,
+  uav: OFFLINE_UAV,
   payload: {
     rgb: { state: 'offline', resolution: '—', fps: 0 },
     thermal: { state: 'not-fitted' },
     detector: { state: 'unavailable' },
   },
-  camera: staticMission.camera,
+  camera: CAMERA_CONFIG,
   detections: [],
   events: [],
   track: [],

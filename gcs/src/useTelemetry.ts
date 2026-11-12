@@ -17,7 +17,7 @@ const DISCONNECTED_UAV: UavStatus = {
   batteryPct: 0,
   batteryMinutes: 0,
   gps: { fix: 'lost', hdop: 99.9, accuracyM: 99.9 },
-  position: { lat: 0, lon: 0 },
+  position: { lat: 51.113, lon: -114.11 },
   altitudeAglM: 0,
   groundSpeedMps: 0,
   headingDeg: 0,
