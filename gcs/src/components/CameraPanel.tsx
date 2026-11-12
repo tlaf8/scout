@@ -17,7 +17,6 @@ function FeedPlaceholder() {
   return (
     <div className="feed-placeholder">
       <span>RGB camera feed</span>
-      <small>Add gcs/public/local/camera.jpg to preview with a real frame</small>
     </div>
   )
 }

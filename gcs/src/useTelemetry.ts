@@ -41,6 +41,7 @@ export function useTelemetry(): TelemetryState {
   const reconnectRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const prevModeRef = useRef<string | null>(null)
   const prevConnectedRef = useRef<boolean>(false)
+  const everConnectedRef = useRef<boolean>(false)
 
   const appendEvent = (message: string, tone: MissionEvent['tone'] = 'ok') => {
     setEvents((prev) => [...prev, makeEvent(message, tone)])
@@ -62,7 +63,9 @@ export function useTelemetry(): TelemetryState {
 
       ws.onopen = () => {
         if (!alive) { ws.close(); return }
-        appendEvent('Bridge connected — telemetry live', 'ok')
+        if (everConnectedRef.current) {
+          appendEvent('Bridge reconnected — telemetry live', 'ok')
+        }
       }
 
       ws.onmessage = (e) => {
@@ -86,6 +89,7 @@ export function useTelemetry(): TelemetryState {
         if (telem.mockActive !== undefined) setMockActive(telem.mockActive)
 
         if (telem.uav.connected && !prevConnectedRef.current) {
+          everConnectedRef.current = true
           appendEvent('UAV connected', 'ok')
         } else if (!telem.uav.connected && prevConnectedRef.current) {
           appendEvent('UAV link lost', 'crit')
@@ -106,7 +110,9 @@ export function useTelemetry(): TelemetryState {
         if (!alive) return
         setUav(DISCONNECTED_UAV)
         setMockActive(false)
-        appendEvent('Bridge disconnected — retrying…', 'warn')
+        if (everConnectedRef.current) {
+          appendEvent('Bridge disconnected — retrying…', 'warn')
+        }
         reconnectRef.current = setTimeout(connect, RECONNECT_DELAY_MS)
       }
     }

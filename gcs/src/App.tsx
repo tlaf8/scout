@@ -175,7 +175,6 @@ export default function App({ mission: missionProp }: { mission?: Mission }) {
           />
           <MapPanel
             uav={{ position: uav.position, headingDeg: uav.headingDeg }}
-            camera={mission.camera}
             track={mission.track}
             waypoints={mission.waypoints}
             detections={mission.detections.filter((d) => decisions[d.id] !== 'dismissed')}

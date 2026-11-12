@@ -3,7 +3,6 @@ import { addProtocol, Map as MapLibreMap, Marker, ScaleControl, type GeoJSONSour
 import 'maplibre-gl/dist/maplibre-gl.css'
 import { Protocol } from 'pmtiles'
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
-import { cameraFootprint } from '../geometry'
 import type { Detection, LatLon } from '../types'
 import { OFFLINE_MAP_BOUNDS, offlineMapAvailable, offlineStyle } from './offlineStyle'
 
@@ -15,7 +14,6 @@ export interface MapHandle {
 
 export interface OfflineMapProps {
   uav: { position: LatLon; headingDeg: number }
-  camera: { halfFovDeg: number; rangeM: number }
   track: LatLon[]
   waypoints: LatLon[]
   detections: Detection[]
@@ -72,7 +70,6 @@ function targetLabelElement(): HTMLElement {
 
 export function OfflineMap({
   uav,
-  camera,
   track,
   waypoints,
   detections,
@@ -143,13 +140,6 @@ export function OfflineMap({
       map.addControl(new ScaleControl({ unit: 'metric', maxWidth: 140 }), 'bottom-left')
 
       map.on('load', () => {
-        const footprint = cameraFootprint(uav.position, uav.headingDeg, camera.halfFovDeg, camera.rangeM)
-        map.addSource('footprint', {
-          type: 'geojson',
-          data: collection([
-            { type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [footprint.map(coord)] } },
-          ]),
-        })
         map.addSource('track', {
           type: 'geojson',
           data: collection([
@@ -168,8 +158,6 @@ export function OfflineMap({
           data: emptyCollection(),
         })
 
-        map.addLayer({ id: 'footprint-fill', type: 'fill', source: 'footprint', paint: { 'fill-color': '#2d7ff9', 'fill-opacity': 0.28 } })
-        map.addLayer({ id: 'footprint-line', type: 'line', source: 'footprint', paint: { 'line-color': '#5aa0ff', 'line-width': 1, 'line-opacity': 0.7 } })
         map.addLayer({
           id: 'track',
           type: 'line',

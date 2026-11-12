@@ -3,7 +3,11 @@ import { LayersIcon, MinusIcon, NorthIcon, PlaneIcon, PlusIcon } from '../compon
 import { OfflineMap, type MapHandle, type OfflineMapProps } from './OfflineMap'
 import './MapPanel.css'
 
-export function MapPanel(props: Omit<OfflineMapProps, 'ref'> & { planningActive?: boolean }) {
+export interface MapPanelProps extends Omit<OfflineMapProps, 'ref'> {
+  planningActive?: boolean
+}
+
+export function MapPanel(props: MapPanelProps) {
   const { planningActive, ...offlineProps } = props
   const mapRef = useRef<MapHandle>(null)
   const [legendOpen, setLegendOpen] = useState(true)
