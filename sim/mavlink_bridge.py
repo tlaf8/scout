@@ -190,16 +190,25 @@ async def run_server():
         clients.add(ws)
         print(f"[bridge] GCS connected ({len(clients)} clients)")
         try:
-            # Send current state immediately on connect
             await ws.send(json.dumps(state.to_json()))
             await ws.wait_closed()
         finally:
             clients.discard(ws)
             print(f"[bridge] GCS disconnected ({len(clients)} clients)")
 
+    async def heartbeat_tick():
+        """Broadcast current state every second so the GCS always gets a fresh
+        link-quality assessment, even when SITL sends no new messages."""
+        while True:
+            await asyncio.sleep(1.0)
+            await broadcast(state.to_json())
+
     print(f"[bridge] WebSocket server on ws://{WS_HOST}:{WS_PORT}")
     async with websockets.server.serve(handler, WS_HOST, WS_PORT):
-        await mavlink_reader(state, broadcast)
+        await asyncio.gather(
+            mavlink_reader(state, broadcast),
+            heartbeat_tick(),
+        )
 
 
 if __name__ == "__main__":
