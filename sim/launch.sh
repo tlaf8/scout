@@ -35,7 +35,9 @@ SITL_HOME="${SITL_HOME:-51.113,-114.11,1100,0}"
 echo "Cleaning up any stale simulation processes..."
 pkill -f "gz sim" 2>/dev/null || true
 pkill -f "arduplane.*--model gazebo" 2>/dev/null || true
+pkill -f "arduplane.*--model plane" 2>/dev/null || true
 pkill -f "sim_vehicle.py" 2>/dev/null || true
+pkill -f "mavlink_bridge.py" 2>/dev/null || true
 sleep 1
 
 # --- Validation ---
