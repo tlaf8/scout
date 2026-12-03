@@ -1,80 +1,91 @@
-// Preset SAR search patterns, generated around a centre point.
-import { destination } from './geometry'
+// Default SAR search pattern: a progressive figure-eight over a resizable search area.
 import type { LatLon } from './types'
 
-/** Point offset from centre by east/north metres. */
-function offset(center: LatLon, eastM: number, northM: number): LatLon {
-  const north = destination(center, 0, northM)
-  return destination(north, 90, eastM)
+// Search profile (temporary values — keep in step with sim/mavlink_bridge.py).
+export const SEARCH_ALT_M = 30
+export const TURN_RADIUS_M = 61
+/** Thermal camera swath at SEARCH_ALT_M: 7.68 mm sensor / 9.1 mm lens. */
+export const SWATH_M = (SEARCH_ALT_M * 7.68) / 9.1
+/** Track spacing with 20 % side overlap between neighbouring swaths. */
+export const LEG_SPACING_M = Math.round(SWATH_M * 0.8)
+/** Upload limit is 200 items; leave room for home and takeoff. */
+export const MAX_PATTERN_WAYPOINTS = 190
+
+/** Axis-aligned search box: width runs east–west, length north–south. */
+export interface SearchArea {
+  center: LatLon
+  widthM: number
+  lengthM: number
+}
+
+export const MIN_WIDTH_M = 150 // narrower and the loop tips would need a turn under TURN_RADIUS_M
+export const MIN_LENGTH_M = 100
+export const MAX_SIDE_M = 5000
+
+const M_PER_DEG_LAT = 111_195
+const mPerDegLon = (lat: number) => M_PER_DEG_LAT * Math.cos((lat * Math.PI) / 180)
+
+/** Local east/north metres of p relative to center (flat-earth; fine at search-area scale). */
+export function toLocal(center: LatLon, p: LatLon): { e: number; n: number } {
+  return { e: (p.lon - center.lon) * mPerDegLon(center.lat), n: (p.lat - center.lat) * M_PER_DEG_LAT }
+}
+
+export function fromLocal(center: LatLon, e: number, n: number): LatLon {
+  return { lat: center.lat + n / M_PER_DEG_LAT, lon: center.lon + e / mPerDegLon(center.lat) }
+}
+
+/** Corners SW, NW, NE, SE of the area. */
+export function areaCorners(a: SearchArea): LatLon[] {
+  const w = a.widthM / 2
+  const l = a.lengthM / 2
+  return [fromLocal(a.center, -w, -l), fromLocal(a.center, -w, l), fromLocal(a.center, w, l), fromLocal(a.center, w, -l)]
 }
 
 /**
- * Order in which to fly parallel legs so a fixed-wing never has to turn tighter
- * than its minimum radius. Adjacent legs closer than the turn diameter are
- * interleaved (k−1, 2k−1, k−2, 2k−2, …): the aircraft loops wide and comes back for the
- * skipped leg — the overlapping-loop pattern used for fixed-wing camera search.
+ * Shape of one figure-eight (lemniscate of Gerono): x = A·cos t, y = (B/2)·sin 2t.
+ * A is half the area width. The tightest turn is at the tips, radius B²/A, so
+ * B is chosen to keep that above the aircraft's turn radius (with 15 % margin).
  */
-export function legOrder(legs: number, spacingM: number, turnRadiusM: number): number[] {
-  const minJump = Math.ceil((2 * turnRadiusM) / spacingM)   // legs needed to clear a full turn
-  if (minJump <= 1) return Array.from({ length: legs }, (_, i) => i)
-  const full = minJump                                        // hops are ≥ k legs = one turn diameter
-  const order: number[] = []
-  for (let start = 0; start < legs; ) {
-    // Blocks of 2k legs; a short final block interleaves within itself
-    // (smaller hops, so the loops overlap — still never an adjacent leg).
-    const rest = legs - start
-    // Fold a remainder of 1–3 legs into this block: on its own it could only hop to a neighbour.
-    const size = rest - 2 * full < 4 ? rest : 2 * full
-    const k = Math.floor(size / 2)
-    // Pairs from the inside out (k−1, 2k−1), (k−2, 2k−2), … → hops of +k and −(k+1);
-    // an odd final leg (2k) comes last, a hop of k from leg k.
-    for (let j = k - 1; j >= 0; j--) order.push(start + j, start + j + k)
-    if (size % 2 === 1) order.push(start + 2 * k)
-    start += size
-  }
-  return order
+export function figureEightShape(widthM: number, turnRadiusM = TURN_RADIUS_M) {
+  const a = widthM / 2
+  const b = Math.sqrt(turnRadiusM * a) * 1.15
+  return { a, b, tipRadiusM: (b * b) / a }
 }
 
 /**
- * Lawnmower over a widthM × lengthM box: north–south legs spacingM apart,
- * flown in legOrder so turns respect turnRadiusM. Two waypoints per leg.
+ * Progressive figure-eight: repeated lemniscates whose centre advances steadily
+ * north through the area, so successive loops overlap and sweep it end to end.
  */
-export function parallelTrack(
-  center: LatLon, widthM: number, lengthM: number, spacingM: number, turnRadiusM = 0,
+export function figureEight(
+  area: SearchArea, turnRadiusM = TURN_RADIUS_M, advanceM = 2 * LEG_SPACING_M, perLoop = 12,
 ): LatLon[] {
-  const legs = Math.max(2, Math.floor(widthM / spacingM) + 1)
-  const x0 = -((legs - 1) * spacingM) / 2
+  const { a, b } = figureEightShape(area.widthM, turnRadiusM)
+  const travel = Math.max(0, area.lengthM - b) // distance the loop centre moves
+  let loops = Math.max(1, Math.ceil(travel / advanceM) + 1)
+  loops = Math.min(loops, Math.floor((MAX_PATTERN_WAYPOINTS - 1) / perLoop)) // large areas: wider advance
+  const steps = loops * perLoop
   const pts: LatLon[] = []
-  legOrder(legs, spacingM, turnRadiusM).forEach((leg, n) => {
-    const x = x0 + leg * spacingM
-    const [a, b] = n % 2 === 0 ? [-lengthM / 2, lengthM / 2] : [lengthM / 2, -lengthM / 2]
-    pts.push(offset(center, x, a), offset(center, x, b))
-  })
-  return pts
-}
-
-/** Expanding square from the centre: legs of 1, 1, 2, 2, 3, 3… × stepM. */
-export function expandingSquare(center: LatLon, stepM: number, legs: number): LatLon[] {
-  const dirs: [number, number][] = [[0, 1], [1, 0], [0, -1], [-1, 0]]
-  let x = 0
-  let y = 0
-  const pts: LatLon[] = [center]
-  for (let i = 0; i < legs; i++) {
-    const len = Math.floor(i / 2 + 1) * stepM
-    const [dx, dy] = dirs[i % 4]
-    x += dx * len
-    y += dy * len
-    pts.push(offset(center, x, y))
+  for (let i = 0; i <= steps; i++) {
+    const t = (2 * Math.PI * i) / perLoop
+    const progress = travel * (i / steps) - travel / 2
+    pts.push(fromLocal(area.center, a * Math.cos(t), (b / 2) * Math.sin(2 * t) + progress))
   }
   return pts
 }
 
-/** Box around the area, closed back to the first corner. */
-export function perimeter(center: LatLon, widthM: number, lengthM: number): LatLon[] {
-  const w = widthM / 2
-  const l = lengthM / 2
-  const corners = [offset(center, -w, -l), offset(center, -w, l), offset(center, w, l), offset(center, w, -l)]
-  return [...corners, corners[0]]
+/**
+ * Resize by dragging a handle. sx/sy ∈ {-1, 0, 1} say which edges the handle
+ * moves (e.g. sx=1, sy=0 is the east edge); the opposite edges stay put.
+ */
+export function resizeArea(area: SearchArea, handle: { sx: number; sy: number }, to: LatLon): SearchArea {
+  const p = toLocal(area.center, to)
+  let x0 = -area.widthM / 2, x1 = area.widthM / 2
+  let y0 = -area.lengthM / 2, y1 = area.lengthM / 2
+  if (handle.sx === 1) x1 = Math.min(Math.max(p.e, x0 + MIN_WIDTH_M), x0 + MAX_SIDE_M)
+  if (handle.sx === -1) x0 = Math.max(Math.min(p.e, x1 - MIN_WIDTH_M), x1 - MAX_SIDE_M)
+  if (handle.sy === 1) y1 = Math.min(Math.max(p.n, y0 + MIN_LENGTH_M), y0 + MAX_SIDE_M)
+  if (handle.sy === -1) y0 = Math.max(Math.min(p.n, y1 - MIN_LENGTH_M), y1 - MAX_SIDE_M)
+  return { center: fromLocal(area.center, (x0 + x1) / 2, (y0 + y1) / 2), widthM: x1 - x0, lengthM: y1 - y0 }
 }
 
 /** Move every point by the same lat/lon delta (used when dragging a whole route). */
@@ -84,38 +95,20 @@ export function translate(points: LatLon[], from: LatLon, to: LatLon): LatLon[] 
   return points.map((p) => ({ lat: p.lat + dLat, lon: p.lon + dLon }))
 }
 
-// Search profile (temporary values — keep in step with sim/mavlink_bridge.py).
-export const SEARCH_ALT_M = 30
-export const TURN_RADIUS_M = 61
-/** Thermal camera swath at SEARCH_ALT_M: 7.68 mm sensor / 9.1 mm lens. */
-export const SWATH_M = (SEARCH_ALT_M * 7.68) / 9.1
-/** Leg spacing with 20 % side overlap between neighbouring swaths. */
-export const LEG_SPACING_M = Math.round(SWATH_M * 0.8)
-
 export interface Preset {
   id: string
   name: string
   description: string
-  build: (center: LatLon) => LatLon[]
+  size: { widthM: number; lengthM: number }
+  build: (area: SearchArea) => LatLon[]
 }
 
 export const PRESETS: Preset[] = [
   {
-    id: 'parallel',
-    name: 'Parallel track',
-    description: `200 × 300 m, ${LEG_SPACING_M} m legs, ${TURN_RADIUS_M} m turns`,
-    build: (c) => parallelTrack(c, 200, 300, LEG_SPACING_M, TURN_RADIUS_M),
-  },
-  {
-    id: 'expanding',
-    name: 'Expanding square',
-    description: 'From a last-known point, 150 m steps',
-    build: (c) => expandingSquare(c, 150, 8),
-  },
-  {
-    id: 'perimeter',
-    name: 'Perimeter',
-    description: '600 × 400 m box',
-    build: (c) => perimeter(c, 600, 400),
+    id: 'figure8',
+    name: 'Progressive figure-eight',
+    description: 'Overlapping loops sweep the area. Drag the box to move or resize it.',
+    size: { widthM: 400, lengthM: 500 },
+    build: (area) => figureEight(area),
   },
 ]

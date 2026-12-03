@@ -3,7 +3,7 @@ import { addProtocol, Map as MapLibreMap, Marker, ScaleControl, type GeoJSONSour
 import 'maplibre-gl/dist/maplibre-gl.css'
 import { Protocol } from 'pmtiles'
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
-import { translate } from '../presets'
+import { areaCorners, fromLocal, resizeArea, translate, type SearchArea } from '../presets'
 import { HOME_SVG } from './homeIcon'
 import type { Detection, LatLon } from '../types'
 import { OFFLINE_MAP_BOUNDS, offlineMapAvailable, offlineStyle } from './offlineStyle'
@@ -34,6 +34,10 @@ export interface OfflineMapProps {
   homeDraggable?: boolean
   onHomeClick?: () => void
   onHomeDrop?: (ll: LatLon) => void
+  /** Resizable search box for a generated pattern (planning only). While set, the route is
+   *  regenerated from the box: drag inside to move it, drag an edge or corner to resize. */
+  searchArea?: SearchArea | null
+  onSearchAreaChange?: (area: SearchArea) => void
   /** Called with the map centre after load and after every pan/zoom. */
   onCenterChange?: (ll: LatLon) => void
   ref?: Ref<MapHandle>
@@ -105,6 +109,8 @@ export function OfflineMap({
   onHomeClick,
   onHomeDrop,
   onCenterChange,
+  searchArea,
+  onSearchAreaChange,
   ref,
 }: OfflineMapProps) {
   const containerRef = useRef<HTMLDivElement>(null)
@@ -185,6 +191,8 @@ export function OfflineMap({
           type: 'geojson',
           data: emptyCollection(),
         })
+        map.addSource('search-area', { type: 'geojson', data: emptyCollection() })
+        map.addSource('search-area-handles', { type: 'geojson', data: emptyCollection() })
 
         map.addLayer({
           id: 'track',
@@ -198,6 +206,19 @@ export function OfflineMap({
           type: 'circle',
           source: 'waypoints',
           paint: { 'circle-radius': 5, 'circle-color': '#0b1424', 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2 },
+        })
+        // Search box: faint fill (also the 'move' grab area) and a dashed outline.
+        map.addLayer({
+          id: 'search-area-fill',
+          type: 'fill',
+          source: 'search-area',
+          paint: { 'fill-color': '#3b7dff', 'fill-opacity': 0.08 },
+        })
+        map.addLayer({
+          id: 'search-area-line',
+          type: 'line',
+          source: 'search-area',
+          paint: { 'line-color': '#3b7dff', 'line-width': 1.5, 'line-dasharray': [4, 3] },
         })
         // Wide invisible line so the route is easy to grab and drag.
         map.addLayer({
@@ -225,6 +246,17 @@ export function OfflineMap({
             'circle-color': '#f97316',
             'circle-stroke-color': '#fff',
             'circle-stroke-width': 2,
+          },
+        })
+        map.addLayer({
+          id: 'search-area-handles',
+          type: 'circle',
+          source: 'search-area-handles',
+          paint: {
+            'circle-radius': 7,
+            'circle-color': '#ffffff',
+            'circle-stroke-color': '#0154f7',
+            'circle-stroke-width': 3,
           },
         })
         map.addLayer({
@@ -373,6 +405,30 @@ export function OfflineMap({
     )
   }, [planningWaypoints, mapLoaded])
 
+  // Search box outline and its eight resize handles.
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !mapLoaded) return
+    const area = planning ? searchArea : null
+    const box = map.getSource('search-area') as GeoJSONSource | undefined
+    const handles = map.getSource('search-area-handles') as GeoJSONSource | undefined
+    if (!area) {
+      box?.setData(emptyCollection())
+      handles?.setData(emptyCollection())
+      return
+    }
+    const ring = [...areaCorners(area), areaCorners(area)[0]].map(coord)
+    box?.setData({ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [ring] } })
+    const pts: Feature[] = []
+    for (const sx of [-1, 0, 1]) {
+      for (const sy of [-1, 0, 1]) {
+        if (sx === 0 && sy === 0) continue
+        pts.push(point(fromLocal(area.center, (sx * area.widthM) / 2, (sy * area.lengthM) / 2), { sx, sy }))
+      }
+    }
+    handles?.setData(collection(pts))
+  }, [searchArea, planning, mapLoaded])
+
   // Follow the selected detection.
   useEffect(() => {
     const map = mapRef.current
@@ -384,15 +440,27 @@ export function OfflineMap({
 
   // Planning mode: click to add a waypoint; drag a waypoint to move it, or drag the route to move it all.
   // Latest props live in refs so the map listeners are bound once per planning session.
-  const planningRef = useRef({ points: planningWaypoints ?? [], onMapClick, onPlanningWaypointsChange })
-  planningRef.current = { points: planningWaypoints ?? [], onMapClick, onPlanningWaypointsChange }
+  const planningRef = useRef({ points: planningWaypoints ?? [], onMapClick, onPlanningWaypointsChange, searchArea, onSearchAreaChange })
+  planningRef.current = { points: planningWaypoints ?? [], onMapClick, onPlanningWaypointsChange, searchArea, onSearchAreaChange }
 
   useEffect(() => {
     const map = mapRef.current
     if (!map || !mapLoaded || !planning) return
     const canvas = map.getCanvas()
     const toLatLon = (e: MapMouseEvent): LatLon => ({ lat: e.lngLat.lat, lon: e.lngLat.lng })
-    const hit = (e: MapMouseEvent) => {
+    type Hit =
+      | { kind: 'handle'; sx: number; sy: number }
+      | { kind: 'area' }
+      | { kind: 'point'; idx: number }
+      | { kind: 'route' }
+    const hit = (e: MapMouseEvent): Hit | null => {
+      if (planningRef.current.searchArea) {
+        // Generated pattern: the box is the control; waypoints follow it.
+        const h = map.queryRenderedFeatures(e.point, { layers: ['search-area-handles'] })[0]
+        if (h) return { kind: 'handle', sx: Number(h.properties?.sx), sy: Number(h.properties?.sy) }
+        const inside = map.queryRenderedFeatures(e.point, { layers: ['search-area-fill', 'planning-route-hit'] })[0]
+        return inside ? { kind: 'area' } : null
+      }
       const wp = map.queryRenderedFeatures(e.point, { layers: ['planning-waypoints-circle'] })[0]
       if (wp) return { kind: 'point' as const, idx: Number(wp.properties?.idx) }
       const route = map.queryRenderedFeatures(e.point, { layers: ['planning-route-hit'] })[0]
@@ -402,35 +470,44 @@ export function OfflineMap({
     let suppressClick = false
     let dragging = false
 
+    const cursorFor = (h: Hit | null) => {
+      if (!h) return ''
+      if (h.kind !== 'handle') return 'grab'
+      if (h.sx === 0) return 'ns-resize'
+      if (h.sy === 0) return 'ew-resize'
+      return h.sx === h.sy ? 'nesw-resize' : 'nwse-resize'
+    }
+
     const onClick = (e: MapMouseEvent) => {
       if (suppressClick) { suppressClick = false; return }
+      if (planningRef.current.searchArea) return // the pattern is generated; clicks don't add waypoints
       if (hit(e)?.kind === 'point') return // clicking a waypoint never adds another on top of it
       planningRef.current.onMapClick?.(toLatLon(e))
     }
 
     const onHover = (e: MapMouseEvent) => {
-      if (!dragging) canvas.style.cursor = hit(e) ? 'grab' : ''
+      if (!dragging) canvas.style.cursor = cursorFor(hit(e))
     }
 
     const onDown = (e: MapMouseEvent) => {
       const target = hit(e)
-      const onChange = planningRef.current.onPlanningWaypointsChange
-      if (!target || !onChange) return
+      const { onPlanningWaypointsChange: onChange, onSearchAreaChange: onArea, searchArea: area0 } = planningRef.current
+      if (!target) return
+      if ((target.kind === 'handle' || target.kind === 'area') ? !onArea || !area0 : !onChange) return
       e.preventDefault() // stop the map panning while we drag
       const start = toLatLon(e)
       const original = planningRef.current.points
       let moved = false
       dragging = true
-      canvas.style.cursor = 'grabbing'
+      canvas.style.cursor = target.kind === 'handle' ? cursorFor(target) : 'grabbing'
 
       const onMove = (ev: MapMouseEvent) => {
         moved = true
         const here = toLatLon(ev)
-        onChange(
-          target.kind === 'point'
-            ? original.map((p, i) => (i === target.idx ? here : p))
-            : translate(original, start, here),
-        )
+        if (target.kind === 'handle') onArea!(resizeArea(area0!, target, here))
+        else if (target.kind === 'area') onArea!({ ...area0!, center: translate([area0!.center], start, here)[0] })
+        else if (target.kind === 'point') onChange!(original.map((p, i) => (i === target.idx ? here : p)))
+        else onChange!(translate(original, start, here))
       }
       const onUp = () => {
         map.off('mousemove', onMove)

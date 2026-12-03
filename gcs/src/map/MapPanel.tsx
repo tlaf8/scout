@@ -58,7 +58,11 @@ export function MapPanel(props: MapPanelProps) {
       </div>
 
       {planningActive && (
-        <div className="map-planning-banner">Planning — click to add waypoints, drag to move them</div>
+        <div className="map-planning-banner">
+          {offlineProps.searchArea
+            ? `Search area ${Math.round(offlineProps.searchArea.widthM)} × ${Math.round(offlineProps.searchArea.lengthM)} m — drag inside to move, drag edges or corners to resize`
+            : 'Planning — click to add waypoints, drag to move them'}
+        </div>
       )}
 
       {legendOpen && (

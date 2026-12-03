@@ -1,11 +1,22 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import App from './App'
+import { PRESETS } from './presets'
+
+const FIG8_COUNT = PRESETS[0].build({ center: { lat: 51.113, lon: -114.11 }, ...PRESETS[0].size }).length
 
 // Map needs WebGL; expose a button that drops a waypoint instead.
 type LL = { lat: number; lon: number }
 vi.mock('./map/OfflineMap', () => ({
-  OfflineMap: ({ onMapClick, onCenterChange }: { onMapClick?: (ll: LL) => void; onCenterChange?: (ll: LL) => void }) => (
+  OfflineMap: ({ onMapClick, onCenterChange, searchArea, onSearchAreaChange }: {
+    onMapClick?: (ll: LL) => void
+    onCenterChange?: (ll: LL) => void
+    searchArea?: { center: LL; widthM: number; lengthM: number } | null
+    onSearchAreaChange?: (a: { center: LL; widthM: number; lengthM: number }) => void
+  }) => (
     <>
+      {searchArea && (
+        <button onClick={() => onSearchAreaChange?.({ ...searchArea, widthM: 800, lengthM: 1200 })}>grow-area</button>
+      )}
       <button onClick={() => onMapClick?.({ lat: 51.115 + Math.random() / 1000, lon: -114.11 })}>add-wp</button>
       <button onClick={() => onCenterChange?.({ lat: 51.05, lon: -114.07 })}>pan-map</button>
     </>
@@ -152,33 +163,50 @@ describe('mission flow against the bridge', () => {
 
   it('loads a preset into planning and uploads its waypoints', () => {
     const ws = setup()
-    fireEvent.click(panel().getByRole('button', { name: /Parallel track/ }))
-    expect(panel().getAllByRole('button', { name: /Remove waypoint/ })).toHaveLength(22)
+    fireEvent.click(panel().getByRole('button', { name: /figure-eight/i }))
+    expect(panel().getAllByRole('button', { name: /Remove waypoint/ })).toHaveLength(FIG8_COUNT)
     fireEvent.click(panel().getByRole('button', { name: 'Save Mission' }))
     upload()
     const sent = ws.sent.at(-1) as { type: string; waypoints: unknown[] }
     expect(sent.type).toBe('upload_mission')
-    expect(sent.waypoints).toHaveLength(22)
+    expect(sent.waypoints).toHaveLength(FIG8_COUNT)
   })
 
   it('builds presets around the centre of the visible map, not the aircraft', () => {
     const ws = setup()
     fireEvent.click(screen.getByRole('button', { name: 'pan-map' }))
-    fireEvent.click(panel().getByRole('button', { name: /Perimeter/ }))
+    fireEvent.click(panel().getByRole('button', { name: /figure-eight/i }))
     fireEvent.click(panel().getByRole('button', { name: 'Save Mission' }))
     upload()
-    const pts = (ws.sent.at(-1) as { waypoints: LL[] }).waypoints.slice(0, 4)
-    const lat = pts.reduce((s, p) => s + p.lat, 0) / 4
-    const lon = pts.reduce((s, p) => s + p.lon, 0) / 4
-    expect(lat).toBeCloseTo(51.05, 4)
-    expect(lon).toBeCloseTo(-114.07, 4)
+    const pts = (ws.sent.at(-1) as { waypoints: LL[] }).waypoints
+    const mid = (v: number[]) => (Math.min(...v) + Math.max(...v)) / 2
+    expect(mid(pts.map((p) => p.lon))).toBeCloseTo(-114.07, 4) // tips reach both side edges
+    expect(mid(pts.map((p) => p.lat))).toBeCloseTo(51.05, 3)
+  })
+
+  it('resizing the search box regenerates the pattern', () => {
+    setup()
+    fireEvent.click(panel().getByRole('button', { name: /figure-eight/i }))
+    fireEvent.click(screen.getByRole('button', { name: 'grow-area' }))
+    expect(screen.getByText(/Search area 800 × 1200 m/)).toBeTruthy()
+    expect(panel().getAllByRole('button', { name: /Remove waypoint/ }).length).toBeGreaterThan(FIG8_COUNT)
+  })
+
+  it('keeps the search box when a saved pattern is edited, drops it once hand-edited', () => {
+    setup()
+    fireEvent.click(panel().getByRole('button', { name: /figure-eight/i }))
+    fireEvent.click(panel().getByRole('button', { name: 'Save Mission' }))
+    fireEvent.click(panel().getByRole('button', { name: 'Edit' }))
+    expect(screen.getByRole('button', { name: 'grow-area' })).toBeTruthy()
+    fireEvent.click(panel().getAllByRole('button', { name: /Remove waypoint/ })[0])
+    expect(screen.queryByRole('button', { name: 'grow-area' })).toBeNull()
   })
 
   it('replaces the route when a preset is picked while planning', () => {
     setup()
     planTwoWaypoints()
     fireEvent.click(panel().getByRole('button', { name: 'Edit' }))
-    fireEvent.change(panel().getByRole('combobox', { name: 'Load preset' }), { target: { value: 'perimeter' } })
-    expect(panel().getAllByRole('button', { name: /Remove waypoint/ })).toHaveLength(5)
+    fireEvent.change(panel().getByRole('combobox', { name: 'Load preset' }), { target: { value: 'figure8' } })
+    expect(panel().getAllByRole('button', { name: /Remove waypoint/ })).toHaveLength(FIG8_COUNT)
   })
 })

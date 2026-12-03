@@ -9,7 +9,7 @@ import { Sidebar } from './components/Sidebar'
 import { MapPanel } from './map/MapPanel'
 import { staticMission } from './mock/staticMission'
 import { missionErrorText } from './missionErrors'
-import { PRESETS } from './presets'
+import { PRESETS, type SearchArea } from './presets'
 import type { LatLon, Mission, Payload, UavStatus } from './types'
 import { useTelemetry } from './useTelemetry'
 import './App.css'
@@ -128,25 +128,34 @@ export default function App({ mission: missionProp }: { mission?: Mission }) {
     }
   }, [phase, telemetry.missionProgress, telemetry.missionCompleteCount])
 
+  // A generated pattern keeps its search box so it can be moved/resized; null = hand-placed route.
+  type Pattern = { presetId: string; area: SearchArea }
+  const [pattern, setPattern] = useState<Pattern | null>(null)
+  const [savedPattern, setSavedPattern] = useState<Pattern | null>(null)
+
   const handlePlan = useCallback(() => {
     setPlanningWaypoints([])
+    setPattern(null)
     setPhase('planning')
   }, [])
 
   const handleSave = useCallback(() => {
     setSavedWaypoints(planningWaypoints)
+    setSavedPattern(pattern)
     setPhase('ready')
-  }, [planningWaypoints])
+  }, [planningWaypoints, pattern])
 
   const handleCancel = useCallback(() => {
     setPlanningWaypoints([])
+    setPattern(null)
     setPhase('standby')
   }, [])
 
   const handleEdit = useCallback(() => {
     setPlanningWaypoints(savedWaypoints)
+    setPattern(savedPattern)
     setPhase('planning')
-  }, [savedWaypoints])
+  }, [savedWaypoints, savedPattern])
 
   const handleExecute = useCallback(() => {
     telemetry.clearMissionAck()
@@ -167,6 +176,8 @@ export default function App({ mission: missionProp }: { mission?: Mission }) {
   const handleReset = useCallback(() => {
     setSavedWaypoints([])
     setPlanningWaypoints([])
+    setPattern(null)
+    setSavedPattern(null)
     setUploadError(null)
     setPhase('standby')
   }, [])
@@ -178,12 +189,24 @@ export default function App({ mission: missionProp }: { mission?: Mission }) {
   const handleLoadPreset = useCallback((presetId: string) => {
     const preset = PRESETS.find((p) => p.id === presetId)
     if (!preset) return
-    setPlanningWaypoints(preset.build(presetCenter))
+    const area: SearchArea = { center: presetCenter, ...preset.size }
+    setPattern({ presetId, area })
+    setPlanningWaypoints(preset.build(area))
     setUploadError(null)
     setPhase('planning')
   }, [presetCenter])
 
+  // Moving or resizing the search box regenerates the pattern inside it.
+  const presetId = pattern?.presetId
+  const handleSearchAreaChange = useCallback((area: SearchArea) => {
+    const preset = PRESETS.find((p) => p.id === presetId)
+    if (!preset) return
+    setPattern({ presetId: preset.id, area })
+    setPlanningWaypoints(preset.build(area))
+  }, [presetId])
+
   const handleRemoveWaypoint = useCallback((index: number) => {
+    setPattern(null) // hand-edited: no longer the generated pattern
     setPlanningWaypoints((prev) => prev.filter((_, i) => i !== index))
   }, [])
 
@@ -239,6 +262,8 @@ export default function App({ mission: missionProp }: { mission?: Mission }) {
             planningActive={phase === 'planning'}
             home={telemetry.home}
             onCenterChange={setMapCenter}
+            searchArea={phase === 'planning' ? pattern?.area ?? null : null}
+            onSearchAreaChange={handleSearchAreaChange}
             onSetHome={telemetry.bridgeOpen ? telemetry.setHome : undefined}
           />
         </div>
