@@ -34,6 +34,38 @@ PLANE_MODES = {
     15: "Guided", 17: "QSTABILIZE", 18: "QHOVER", 19: "QLOITER",
     20: "QLAND", 21: "QRTL", 22: "QAUTOTUNE", 23: "QACRO", 24: "Thermal",
 }
+MODE_AUTO, MODE_RTL = 10, 11
+
+FIRST_USER_SEQ = 2          # seq 0 = home, seq 1 = takeoff
+MAX_WAYPOINTS = 200
+DEFAULT_ALT_M = 100.0
+UPLOAD_TIMEOUT_S = 10.0     # MISSION_COUNT sent → MISSION_ACK
+START_TIMEOUT_S = 10.0      # MISSION_ACK → armed and in AUTO
+AIRBORNE_ALT_M = 5.0
+HEARTBEAT_TIMEOUT_S = 5.0
+
+
+def parse_waypoints(raw) -> list:
+    """Validate GCS waypoints. Raises ValueError(reason) on bad input."""
+    if not isinstance(raw, list) or not raw:
+        raise ValueError("no_waypoints")
+    if len(raw) > MAX_WAYPOINTS:
+        raise ValueError("too_many_waypoints")
+    out = []
+    for w in raw:
+        try:
+            lat, lon = float(w["lat"]), float(w["lon"])
+            alt = float(w.get("alt", DEFAULT_ALT_M))
+        except (KeyError, TypeError, ValueError):
+            raise ValueError("invalid_waypoint")
+        if not all(math.isfinite(v) for v in (lat, lon, alt)):
+            raise ValueError("invalid_waypoint")
+        if not (-90 <= lat <= 90 and -180 <= lon <= 180) or (lat == 0 and lon == 0):
+            raise ValueError("invalid_waypoint")
+        if not (10 <= alt <= 400):
+            raise ValueError("invalid_altitude")
+        out.append({"lat": lat, "lon": lon, "alt": alt})
+    return out
 
 
 class BridgeState:
@@ -62,6 +94,21 @@ class BridgeState:
         # Waypoints pending upload: list of {lat, lon, alt} with home at index 0.
         # Set by the handler; cleared by the reader on MISSION_ACK.
         self.upload_pending: list | None = None
+        self.upload_started_ts = 0.0
+        self.armed = False
+        # Start sequence after a successful upload: {"stage": "arming"|"mode", "ts": float}
+        self.start: dict | None = None
+        # Mission progress (MAVLink seq numbers; user waypoints start at seq 2)
+        self.mission_total = 0
+        self.mission_current = 0
+        self.mission_active = False
+
+    def mission_json(self):
+        if self.mission_total <= FIRST_USER_SEQ:
+            return None
+        waypoints = self.mission_total - FIRST_USER_SEQ
+        current = min(max(self.mission_current - FIRST_USER_SEQ + 1, 0), waypoints)
+        return {"active": self.mission_active, "waypoint": current, "waypoints": waypoints}
 
     def to_json(self):
         link_quality = "good"
@@ -90,6 +137,7 @@ class BridgeState:
                 "mode": self.mode,
             },
             "track": self.track[-500:],  # cap at 500 points
+            "mission": self.mission_json(),
         }
 
     def update_track(self):
@@ -121,132 +169,196 @@ async def mavlink_reader(state: BridgeState, broadcast):
     """Connect to SITL and feed state from MAVLink messages."""
     loop = asyncio.get_event_loop()
 
+    async def session(mav):
+        async def send(fn):
+            await loop.run_in_executor(None, fn)
+
+        async def set_mode(mode: int):
+            await send(lambda: mav.mav.set_mode_send(1, mavutil.mavlink.MAV_MODE_FLAG_CUSTOM_MODE_ENABLED, mode))
+
+        async def fail(reason: str, code: int = -1):
+            state.upload_pending = None
+            state.start = None
+            print(f"[bridge] Mission start failed: {reason} (code {code})")
+            await broadcast({"type": "mission_ack", "success": False, "errorCode": code, "reason": reason})
+
+        while True:
+            # Timeouts for the upload handshake and the arm/AUTO start sequence.
+            now = time.time()
+            if state.upload_pending is not None and now - state.upload_started_ts > UPLOAD_TIMEOUT_S:
+                await fail("upload_timeout", -2)
+            if state.start is not None and now - state.start["ts"] > START_TIMEOUT_S:
+                await fail(f"start_timeout_{state.start['stage']}", -3)
+
+            msg = await loop.run_in_executor(None, lambda: mav.recv_match(blocking=True, timeout=1.0))
+            if msg is None:
+                # No heartbeat for 5 s → treat the link as dropped and reconnect.
+                if time.time() - state.last_heartbeat_ts > HEARTBEAT_TIMEOUT_S:
+                    raise EOFError("heartbeat timeout")
+                continue
+
+            t = msg.get_type()
+
+            if t == "HEARTBEAT":
+                if msg.get_srcSystem() != 1 or msg.type == mavutil.mavlink.MAV_TYPE_GCS:
+                    continue
+                state.last_heartbeat_ts = time.time()
+                state.connected = True
+                custom_mode = msg.custom_mode
+                state.mode = PLANE_MODES.get(custom_mode, f"Mode {custom_mode}")
+                state.armed = bool(msg.base_mode & mavutil.mavlink.MAV_MODE_FLAG_SAFETY_ARMED)
+                if state.start and state.start["stage"] == "mode" and state.armed and custom_mode == MODE_AUTO:
+                    state.start = None
+                    state.mission_active = True
+                    print("[bridge] Mission started — armed and in AUTO")
+                    await broadcast({"type": "mission_ack", "success": True, "errorCode": 0})
+
+            elif t == "COMMAND_ACK":
+                if (msg.command == mavutil.mavlink.MAV_CMD_COMPONENT_ARM_DISARM
+                        and state.start and state.start["stage"] == "arming"):
+                    if msg.result == mavutil.mavlink.MAV_RESULT_ACCEPTED:
+                        state.start = {"stage": "mode", "ts": time.time()}
+                        await set_mode(MODE_AUTO)
+                    else:
+                        await fail("arm_rejected", msg.result)
+                continue
+
+            elif t == "MISSION_CURRENT":
+                state.mission_current = msg.seq
+
+            elif t == "MISSION_ITEM_REACHED":
+                if state.mission_active and msg.seq >= state.mission_total - 1:
+                    state.mission_active = False
+                    state.mission_current = msg.seq
+                    print("[bridge] Mission complete — last waypoint reached")
+                    await broadcast({"type": "mission_complete"})
+
+            elif t == "GLOBAL_POSITION_INT":
+                state.lat = msg.lat / 1e7
+                state.lon = msg.lon / 1e7
+                state.alt_agl_m = msg.relative_alt / 1000.0
+                state.update_track()
+
+            elif t == "VFR_HUD":
+                state.ground_speed_mps = msg.groundspeed
+                state.heading_deg = msg.heading
+
+            elif t == "GPS_RAW_INT":
+                state.gps_fix = gps_fix_label(msg.fix_type)
+                state.hdop = msg.eph / 100.0 if msg.eph != 65535 else 99.9
+                state.accuracy_m = state.hdop * 1.5
+
+            elif t in ("SYS_STATUS", "BATTERY_STATUS"):
+                if t == "SYS_STATUS":
+                    pct = msg.battery_remaining
+                    if 0 <= pct <= 100:
+                        state.battery_pct = pct
+                else:
+                    pct = msg.battery_remaining
+                    if 0 <= pct <= 100:
+                        state.battery_pct = pct
+
+            elif t in ("MISSION_REQUEST_INT", "MISSION_REQUEST"):
+                # ArduPilot is requesting the next waypoint during upload handshake.
+                if state.upload_pending is not None:
+                    seq = msg.seq
+                    wps = state.upload_pending
+                    if 0 <= seq < len(wps):
+                        wp = wps[seq]
+                        _seq, _wp = seq, wp
+                        wp_cmd = _wp.get("cmd", "WAYPOINT")
+                        cmd_code = (mavutil.mavlink.MAV_CMD_NAV_TAKEOFF if wp_cmd == "TAKEOFF"
+                                    else mavutil.mavlink.MAV_CMD_NAV_WAYPOINT)
+                        # TAKEOFF param1 = minimum pitch (degrees).
+                        p1 = 15.0 if wp_cmd == "TAKEOFF" else 0.0
+                        await loop.run_in_executor(None, lambda: mav.mav.mission_item_int_send(
+                            1, 1,  # target sys/comp
+                            _seq,
+                            mavutil.mavlink.MAV_FRAME_GLOBAL_RELATIVE_ALT_INT,
+                            cmd_code,
+                            0,    # current (0 = not current; AUTO mode starts it)
+                            1,    # autocontinue
+                            p1, 0.0, 0.0, 0.0,  # pitch/hold, accept-r, pass-r, yaw (0 = don't change)
+                            int(_wp["lat"] * 1e7),
+                            int(_wp["lon"] * 1e7),
+                            float(_wp.get("alt", 100)),
+                            0,    # mission_type = main mission
+                        ))
+                continue  # skip telemetry broadcast
+
+            elif t == "MISSION_ACK":
+                if state.upload_pending is not None:
+                    if msg.type != mavutil.mavlink.MAV_MISSION_ACCEPTED:
+                        await fail("mission_rejected", msg.type)
+                        continue
+                    state.mission_total = len(state.upload_pending)
+                    state.upload_pending = None
+                    state.mission_active = False
+                    # Airborne (e.g. re-plan mid-flight): skip the takeoff item.
+                    airborne = state.armed and state.alt_agl_m > AIRBORNE_ALT_M
+                    first_seq = FIRST_USER_SEQ if airborne else 1
+                    state.mission_current = first_seq
+                    await send(lambda: mav.mav.mission_set_current_send(1, 1, first_seq))
+                    print(f"[bridge] Mission accepted ({state.mission_total} items) — starting at seq {first_seq}")
+                    if state.armed:
+                        state.start = {"stage": "mode", "ts": time.time()}
+                        await set_mode(MODE_AUTO)
+                    else:
+                        state.start = {"stage": "arming", "ts": time.time()}
+                        # Force-arm (21196) bypasses SITL pre-arm checks.
+                        await send(lambda: mav.mav.command_long_send(
+                            1, 1, mavutil.mavlink.MAV_CMD_COMPONENT_ARM_DISARM, 0,
+                            1.0, 21196.0, 0, 0, 0, 0, 0,
+                        ))
+                continue  # skip telemetry broadcast
+
+            else:
+                continue
+
+            await broadcast(state.to_json())
+
     def connect_once():
-        mav = mavutil.mavlink_connection(
-            f"tcp:{SITL_HOST}:{SITL_PORT}",
-            autoreconnect=True,
-        )
+        mav = mavutil.mavlink_connection(f"tcp:{SITL_HOST}:{SITL_PORT}")
         # ArduPlane SITL waits for SYSTEM_TIME to set its internal clock bits before
         # sending heartbeats. Without MAVProxy, nothing sends this — so we do it here.
         mav.mav.system_time_send(int(time.time() * 1e6), 0)
-        mav.wait_heartbeat(timeout=10)
+        if mav.wait_heartbeat(timeout=10) is None:
+            mav.close()
+            raise TimeoutError("no heartbeat")
         return mav
 
-    # Retry until SITL is up — bridge starts before or alongside SITL.
-    mav = None
-    while mav is None:
+    # Connect, run until the link drops, then reconnect — forever.
+    # SITL may start after the bridge, or be restarted mid-session.
+    while True:
         print(f"[bridge] Connecting to SITL at {SITL_HOST}:{SITL_PORT}...")
         try:
             mav = await loop.run_in_executor(None, connect_once)
         except Exception as e:
             print(f"[bridge] SITL not ready ({e}) — retrying in 1s")
             await asyncio.sleep(1)
-    print("[bridge] Heartbeat received — SITL connected")
-    state.connected = True
-    state.last_heartbeat_ts = time.time()
-    state.mav = mav  # expose to WebSocket handler for outgoing commands
-
-    while True:
-        msg = await loop.run_in_executor(None, lambda: mav.recv_match(blocking=True, timeout=1.0))
-        if msg is None:
-            # Check heartbeat timeout
-            if time.time() - state.last_heartbeat_ts > 5:
-                state.connected = False
-                await broadcast(state.to_json())
             continue
-
-        t = msg.get_type()
-
-        if t == "HEARTBEAT":
-            state.last_heartbeat_ts = time.time()
-            state.connected = True
-            custom_mode = msg.custom_mode
-            state.mode = PLANE_MODES.get(custom_mode, f"Mode {custom_mode}")
-
-        elif t == "GLOBAL_POSITION_INT":
-            state.lat = msg.lat / 1e7
-            state.lon = msg.lon / 1e7
-            state.alt_agl_m = msg.relative_alt / 1000.0
-            state.update_track()
-
-        elif t == "VFR_HUD":
-            state.ground_speed_mps = msg.groundspeed
-            state.heading_deg = msg.heading
-            if state.alt_agl_m == 0.0:
-                state.alt_agl_m = msg.alt
-
-        elif t == "GPS_RAW_INT":
-            state.gps_fix = gps_fix_label(msg.fix_type)
-            state.hdop = msg.eph / 100.0 if msg.eph != 65535 else 99.9
-            state.accuracy_m = state.hdop * 1.5
-
-        elif t in ("SYS_STATUS", "BATTERY_STATUS"):
-            if t == "SYS_STATUS":
-                pct = msg.battery_remaining
-                if 0 <= pct <= 100:
-                    state.battery_pct = pct
-            else:
-                pct = msg.battery_remaining
-                if 0 <= pct <= 100:
-                    state.battery_pct = pct
-
-        elif t in ("MISSION_REQUEST_INT", "MISSION_REQUEST"):
-            # ArduPilot is requesting the next waypoint during upload handshake.
-            if state.upload_pending is not None:
-                seq = msg.seq
-                wps = state.upload_pending
-                if 0 <= seq < len(wps):
-                    wp = wps[seq]
-                    _seq, _wp = seq, wp
-                    wp_cmd = _wp.get("cmd", "WAYPOINT")
-                    cmd_code = (mavutil.mavlink.MAV_CMD_NAV_TAKEOFF if wp_cmd == "TAKEOFF"
-                                else mavutil.mavlink.MAV_CMD_NAV_WAYPOINT)
-                    # TAKEOFF param1 = minimum pitch (degrees).
-                    p1 = 15.0 if wp_cmd == "TAKEOFF" else 0.0
-                    await loop.run_in_executor(None, lambda: mav.mav.mission_item_int_send(
-                        1, 1,  # target sys/comp
-                        _seq,
-                        mavutil.mavlink.MAV_FRAME_GLOBAL_RELATIVE_ALT_INT,
-                        cmd_code,
-                        0,    # current (0 = not current; AUTO mode starts it)
-                        1,    # autocontinue
-                        p1, 0.0, 0.0, 0.0,  # pitch/hold, accept-r, pass-r, yaw (0 = don't change)
-                        int(_wp["lat"] * 1e7),
-                        int(_wp["lon"] * 1e7),
-                        float(_wp.get("alt", 100)),
-                        0,    # mission_type = main mission
-                    ))
-            continue  # skip telemetry broadcast
-
-        elif t == "MISSION_ACK":
-            if state.upload_pending is not None:
-                success = (msg.type == 0)  # MAV_MISSION_ACCEPTED = 0
+        print("[bridge] Heartbeat received — SITL connected")
+        state.connected = True
+        state.last_heartbeat_ts = time.time()
+        state.mav = mav  # expose to WebSocket handler for outgoing commands
+        try:
+            await session(mav)
+        except (OSError, EOFError) as e:
+            print(f"[bridge] SITL link dropped ({e!r}) — reconnecting")
+        finally:
+            state.mav = None
+            state.connected = False
+            if state.upload_pending is not None or state.start is not None:
                 state.upload_pending = None
-                if success:
-                    # Arm vehicle (force-arm magic number 21196 bypasses SITL pre-arm checks).
-                    await loop.run_in_executor(None, lambda: mav.mav.command_long_send(
-                        1, 1,
-                        mavutil.mavlink.MAV_CMD_COMPONENT_ARM_DISARM,
-                        0,       # confirmation
-                        1.0,     # param1: arm
-                        21196.0, # param2: force arm
-                        0, 0, 0, 0, 0,
-                    ))
-                    await asyncio.sleep(0.3)
-                    # Set AUTO mode (10) — ArduPlane starts the route immediately.
-                    await loop.run_in_executor(None, lambda: mav.mav.set_mode_send(
-                        1, mavutil.mavlink.MAV_MODE_FLAG_CUSTOM_MODE_ENABLED, 10
-                    ))
-                    print("[bridge] Mission uploaded — armed and AUTO mode set")
-                else:
-                    print(f"[bridge] Mission upload failed: ACK type {msg.type}")
-                await broadcast({"type": "mission_ack", "success": success, "errorCode": msg.type})
-            continue  # skip telemetry broadcast
-
-        else:
-            continue
-
-        await broadcast(state.to_json())
+                state.start = None
+                await broadcast({"type": "mission_ack", "success": False,
+                                 "errorCode": -4, "reason": "link_lost"})
+            await broadcast(state.to_json())
+            try:
+                mav.close()
+            except Exception:
+                pass
+        await asyncio.sleep(1)
 
 
 async def run_server():
@@ -309,22 +421,36 @@ async def run_server():
                 except Exception:
                     continue
 
+                if not isinstance(cmd, dict):
+                    continue
                 cmd_type = cmd.get("type")
 
                 if cmd_type == "upload_mission":
-                    waypoints = cmd.get("waypoints", [])
-                    if not state.mav:
-                        await ws.send(json.dumps({"type": "mission_ack", "success": False, "errorCode": -1}))
+                    async def reject(reason: str):
+                        print(f"[bridge] Upload rejected: {reason}")
+                        await ws.send(json.dumps({"type": "mission_ack", "success": False,
+                                                  "errorCode": -1, "reason": reason}))
+                    if not state.mav or not state.connected:
+                        await reject("not_connected")
                         continue
-                    if not waypoints:
+                    if state.upload_pending is not None or state.start is not None:
+                        await reject("busy")
+                        continue
+                    if state.gps_fix != "ok" or (state.lat == 0.0 and state.lon == 0.0):
+                        await reject("no_gps")
+                        continue
+                    try:
+                        user_wps = parse_waypoints(cmd.get("waypoints"))
+                    except ValueError as e:
+                        await reject(str(e))
                         continue
                     # Seq 0 = home (AGL 0).
                     # Seq 1 = TAKEOFF to 50 m AGL — fixed-wing must have this before NAV_WAYPOINT items.
-                    # Seq 2+ = user waypoints at 100 m AGL.
+                    # Seq 2+ = user waypoints (default 100 m AGL).
                     home_wp = {"lat": state.lat, "lon": state.lon, "alt": 0.0}
                     takeoff_wp = {"lat": state.lat, "lon": state.lon, "alt": 50.0, "cmd": "TAKEOFF"}
-                    user_wps = [{"lat": w["lat"], "lon": w["lon"], "alt": float(w.get("alt", 100))} for w in waypoints]
                     state.upload_pending = [home_wp, takeoff_wp] + user_wps
+                    state.upload_started_ts = time.time()
                     count = len(state.upload_pending)
                     mav_conn = state.mav
                     await loop.run_in_executor(None, lambda: mav_conn.mav.mission_count_send(1, 1, count, 0))
@@ -332,11 +458,13 @@ async def run_server():
                     await broadcast({"type": "upload_started"})
 
                 elif cmd_type == "stop_mission":
+                    state.mission_active = False
+                    state.start = None
+                    state.upload_pending = None
                     if state.mav:
                         mav_conn = state.mav
-                        # RTL mode = 11 for ArduPlane
                         await loop.run_in_executor(None, lambda: mav_conn.mav.set_mode_send(
-                            1, mavutil.mavlink.MAV_MODE_FLAG_CUSTOM_MODE_ENABLED, 11
+                            1, mavutil.mavlink.MAV_MODE_FLAG_CUSTOM_MODE_ENABLED, MODE_RTL
                         ))
                         print("[bridge] RTL command sent")
                     if _mock_task and not _mock_task.done():
