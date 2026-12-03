@@ -18,10 +18,6 @@ export interface SearchArea {
   lengthM: number
 }
 
-export const MIN_WIDTH_M = 150 // narrower and the loop tips would need a turn under TURN_RADIUS_M
-export const MIN_LENGTH_M = 100
-export const MAX_SIDE_M = 5000
-
 const M_PER_DEG_LAT = 111_195
 const mPerDegLon = (lat: number) => M_PER_DEG_LAT * Math.cos((lat * Math.PI) / 180)
 
@@ -42,35 +38,99 @@ export function areaCorners(a: SearchArea): LatLon[] {
 }
 
 /**
- * Shape of one figure-eight (lemniscate of Gerono): x = A·cos t, y = (B/2)·sin 2t.
- * A is half the area width. The tightest turn is at the tips, radius B²/A, so
- * B is chosen to keep that above the aircraft's turn radius (with 15 % margin).
+ * Size of the figure-eight rows for a given turn radius (all turns ≥ radius, 10 % margin):
+ * - rowStepM: distance between row centres; the loop joining two rows has diameter rowStepM.
+ * - waveHeightM: peak-to-peak height of each wave; the end-of-row reversal loop has this diameter.
+ * - minHalfWaveM: shortest half-wave whose crests still turn no tighter than the radius
+ *   (a sine of amplitude a and half-wave λ has crest radius λ² / (π² a)).
  */
-export function figureEightShape(widthM: number, turnRadiusM = TURN_RADIUS_M) {
-  const a = widthM / 2
-  const b = Math.sqrt(turnRadiusM * a) * 1.15
-  return { a, b, tipRadiusM: (b * b) / a }
+export function figureEightShape(turnRadiusM = TURN_RADIUS_M) {
+  const rowStepM = 2 * turnRadiusM * 1.1
+  const waveHeightM = rowStepM * 1.2 // a little taller than the row step so neighbouring rows overlap
+  const minHalfWaveM = Math.PI * Math.sqrt(turnRadiusM * 1.1 * (waveHeightM / 2))
+  return { rowStepM, waveHeightM, minHalfWaveM }
+}
+
+const SHAPE = figureEightShape()
+/** Smallest box that fits one row with one crossing and its end loops. */
+export const MIN_WIDTH_M = Math.ceil(SHAPE.waveHeightM + SHAPE.minHalfWaveM)
+export const MIN_LENGTH_M = Math.ceil(SHAPE.waveHeightM)
+export const MAX_SIDE_M = 5000
+
+type Pt = { e: number; n: number }
+
+/** Half-circle from a to b (same e), bulging east (side 1) or west (side -1). Excludes a and b. */
+function endLoop(a: Pt, b: Pt, side: 1 | -1, steps: number): Pt[] {
+  const r = Math.abs(b.n - a.n) / 2
+  const mid = (a.n + b.n) / 2
+  const th0 = a.n > mid ? Math.PI / 2 : -Math.PI / 2
+  const sweep = side === 1 ? -2 * th0 : 2 * th0 // passes through 0 (east) or π (west)
+  const out: Pt[] = []
+  for (let i = 1; i < steps; i++) {
+    const th = th0 + (sweep * i) / steps
+    out.push({ e: a.e + r * Math.cos(th), n: mid + r * Math.sin(th) })
+  }
+  return out
+}
+
+function buildOverlappingEights(area: SearchArea, turnRadiusM: number, scale: number, perHalfWave: number): LatLon[] {
+  const { rowStepM, waveHeightM, minHalfWaveM } = figureEightShape(turnRadiusM)
+  // scale > 1 (only for very large areas) enlarges the whole pattern to save waypoints.
+  const step = rowStepM * scale
+  const amp = (waveHeightM * scale) / 2
+  // Waves stop short of the box edge by the largest end-loop radius so the loops stay inside.
+  const xW = -area.widthM / 2 + amp
+  const xE = area.widthM / 2 - amp
+  const span = Math.max(0, xE - xW)
+  const halfWaves = Math.max(1, Math.floor(span / (minHalfWaveM * scale)))
+  const rows = Math.max(1, Math.floor((area.lengthM - 2 * amp) / step) + 1)
+  const y0 = -((rows - 1) * step) / 2 // centre the rows in the box
+
+  // Two crossing waves per row: A = y − amp·cos(πks), B = y + amp·cos(πks).
+  const wave = (row: number, sign: 1 | -1, eastward: boolean): Pt[] => {
+    const n = halfWaves * perHalfWave
+    const pts: Pt[] = []
+    for (let i = 0; i <= n; i++) {
+      const s = eastward ? i / n : 1 - i / n
+      pts.push({ e: xW + span * s, n: y0 + row * step + sign * -amp * Math.cos(Math.PI * halfWaves * s) })
+    }
+    return pts
+  }
+
+  // Out on the A waves (rows south→north, alternating direction), back on the B waves.
+  const legs: { pts: Pt[]; eastward: boolean }[] = []
+  for (let r = 0; r < rows; r++) legs.push({ pts: wave(r, 1, r % 2 === 0), eastward: r % 2 === 0 })
+  for (let r = rows - 1; r >= 0; r--) {
+    const eastward = !legs[legs.length - 1].eastward
+    legs.push({ pts: wave(r, -1, eastward), eastward })
+  }
+
+  const loopSteps = 5
+  const route: Pt[] = [...legs[0].pts]
+  for (let i = 1; i < legs.length; i++) {
+    const prev = legs[i - 1]
+    route.push(...endLoop(route[route.length - 1], legs[i].pts[0], prev.eastward ? 1 : -1, loopSteps))
+    route.push(...legs[i].pts)
+  }
+  return route.map((p) => fromLocal(area.center, p.e, p.n))
 }
 
 /**
- * Progressive figure-eight: repeated lemniscates whose centre advances steadily
- * north through the area, so successive loops overlap and sweep it end to end.
+ * Area search with overlapping figure-eights: each row is two crossing waves
+ * (a chain of figure-eights) joined by wide end loops; rows overlap slightly.
+ * The aircraft flies out along one wave of every row and back along the other.
+ * Sizes keep every turn at or above the turn radius; very large areas are
+ * flown with proportionally larger loops to stay under the upload limit.
  */
-export function figureEight(
-  area: SearchArea, turnRadiusM = TURN_RADIUS_M, advanceM = 2 * LEG_SPACING_M, perLoop = 12,
-): LatLon[] {
-  const { a, b } = figureEightShape(area.widthM, turnRadiusM)
-  const travel = Math.max(0, area.lengthM - b) // distance the loop centre moves
-  let loops = Math.max(1, Math.ceil(travel / advanceM) + 1)
-  loops = Math.min(loops, Math.floor((MAX_PATTERN_WAYPOINTS - 1) / perLoop)) // large areas: wider advance
-  const steps = loops * perLoop
-  const pts: LatLon[] = []
-  for (let i = 0; i <= steps; i++) {
-    const t = (2 * Math.PI * i) / perLoop
-    const progress = travel * (i / steps) - travel / 2
-    pts.push(fromLocal(area.center, a * Math.cos(t), (b / 2) * Math.sin(2 * t) + progress))
+export function figureEight(area: SearchArea, turnRadiusM = TURN_RADIUS_M): LatLon[] {
+  let best: LatLon[] = []
+  for (let scale = 1; scale < 50; scale *= 1.2) {
+    for (const per of [4, 3, 2]) {
+      best = buildOverlappingEights(area, turnRadiusM, scale, per)
+      if (best.length <= MAX_PATTERN_WAYPOINTS) return best
+    }
   }
-  return pts
+  return best.slice(0, MAX_PATTERN_WAYPOINTS)
 }
 
 /**
@@ -106,9 +166,9 @@ export interface Preset {
 export const PRESETS: Preset[] = [
   {
     id: 'figure8',
-    name: 'Progressive figure-eight',
-    description: 'Overlapping loops sweep the area. Drag the box to move or resize it.',
-    size: { widthM: 400, lengthM: 500 },
+    name: 'Overlapping figure-eights',
+    description: 'Rows of figure-eights with wide turns. Drag the box to move or resize it.',
+    size: { widthM: 1200, lengthM: 600 },
     build: (area) => figureEight(area),
   },
 ]

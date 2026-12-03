@@ -163,7 +163,7 @@ describe('mission flow against the bridge', () => {
 
   it('loads a preset into planning and uploads its waypoints', () => {
     const ws = setup()
-    fireEvent.click(panel().getByRole('button', { name: /figure-eight/i }))
+    fireEvent.click(panel().getByRole('button', { name: /figure-eights/i }))
     expect(panel().getAllByRole('button', { name: /Remove waypoint/ })).toHaveLength(FIG8_COUNT)
     fireEvent.click(panel().getByRole('button', { name: 'Save Mission' }))
     upload()
@@ -175,18 +175,19 @@ describe('mission flow against the bridge', () => {
   it('builds presets around the centre of the visible map, not the aircraft', () => {
     const ws = setup()
     fireEvent.click(screen.getByRole('button', { name: 'pan-map' }))
-    fireEvent.click(panel().getByRole('button', { name: /figure-eight/i }))
+    fireEvent.click(panel().getByRole('button', { name: /figure-eights/i }))
     fireEvent.click(panel().getByRole('button', { name: 'Save Mission' }))
     upload()
     const pts = (ws.sent.at(-1) as { waypoints: LL[] }).waypoints
     const mid = (v: number[]) => (Math.min(...v) + Math.max(...v)) / 2
-    expect(mid(pts.map((p) => p.lon))).toBeCloseTo(-114.07, 4) // tips reach both side edges
-    expect(mid(pts.map((p) => p.lat))).toBeCloseTo(51.05, 3)
+    // End loops are not perfectly symmetric, so allow ~15 m.
+    expect(Math.abs(mid(pts.map((p) => p.lon)) - -114.07)).toBeLessThan(0.0002)
+    expect(Math.abs(mid(pts.map((p) => p.lat)) - 51.05)).toBeLessThan(0.0002)
   })
 
   it('resizing the search box regenerates the pattern', () => {
     setup()
-    fireEvent.click(panel().getByRole('button', { name: /figure-eight/i }))
+    fireEvent.click(panel().getByRole('button', { name: /figure-eights/i }))
     fireEvent.click(screen.getByRole('button', { name: 'grow-area' }))
     expect(screen.getByText(/Search area 800 × 1200 m/)).toBeTruthy()
     expect(panel().getAllByRole('button', { name: /Remove waypoint/ }).length).toBeGreaterThan(FIG8_COUNT)
@@ -194,7 +195,7 @@ describe('mission flow against the bridge', () => {
 
   it('keeps the search box when a saved pattern is edited, drops it once hand-edited', () => {
     setup()
-    fireEvent.click(panel().getByRole('button', { name: /figure-eight/i }))
+    fireEvent.click(panel().getByRole('button', { name: /figure-eights/i }))
     fireEvent.click(panel().getByRole('button', { name: 'Save Mission' }))
     fireEvent.click(panel().getByRole('button', { name: 'Edit' }))
     expect(screen.getByRole('button', { name: 'grow-area' })).toBeTruthy()

@@ -6,40 +6,62 @@ import {
 const C = { lat: 51.113, lon: -114.11 }
 const area = (widthM: number, lengthM: number, center = C): SearchArea => ({ center, widthM, lengthM })
 
-describe('figureEight', () => {
-  it('keeps the tightest turn above the aircraft turn radius at every width', () => {
-    for (const w of [MIN_WIDTH_M, 300, 400, 1000, 5000]) {
-      expect(figureEightShape(w).tipRadiusM).toBeGreaterThanOrEqual(TURN_RADIUS_M)
-    }
+describe('figureEight (overlapping figure-eights)', () => {
+  const shape = figureEightShape()
+  const local = (a: SearchArea) => figureEight(a).map((p) => toLocal(a.center, p))
+
+  it('sizes every turn at or above the aircraft turn radius', () => {
+    expect(shape.rowStepM / 2).toBeGreaterThanOrEqual(TURN_RADIUS_M)      // row-to-row loops
+    expect(shape.waveHeightM / 2).toBeGreaterThanOrEqual(TURN_RADIUS_M)   // end-of-row reversal
+    const crest = shape.minHalfWaveM ** 2 / (Math.PI ** 2 * (shape.waveHeightM / 2))
+    expect(crest).toBeGreaterThanOrEqual(TURN_RADIUS_M)                   // wave crests
+  })
+
+  it('rows overlap (waves taller than the row spacing)', () => {
+    expect(shape.waveHeightM).toBeGreaterThan(shape.rowStepM)
   })
 
   it('stays inside the search area', () => {
-    const a = area(400, 500)
-    for (const p of figureEight(a)) {
-      const { e, n } = toLocal(C, p)
-      expect(Math.abs(e)).toBeLessThanOrEqual(200 + 0.5)
-      expect(Math.abs(n)).toBeLessThanOrEqual(250 + 0.5)
+    for (const a of [area(1200, 600), area(MIN_WIDTH_M, MIN_LENGTH_M), area(3000, 2000)]) {
+      for (const p of local(a)) {
+        expect(Math.abs(p.e)).toBeLessThanOrEqual(a.widthM / 2 + 0.5)
+        expect(Math.abs(p.n)).toBeLessThanOrEqual(a.lengthM / 2 + 0.5)
+      }
     }
   })
 
-  it('reaches both side edges and progresses from the south end to the north end', () => {
-    const pts = figureEight(area(400, 500)).map((p) => toLocal(C, p))
-    expect(Math.max(...pts.map((p) => p.e))).toBeCloseTo(200, 0)
-    expect(Math.min(...pts.map((p) => p.e))).toBeCloseTo(-200, 0)
-    expect(pts[0].n).toBeLessThan(-150)
-    expect(pts.at(-1)!.n).toBeGreaterThan(150)
+  it('is one continuous path with no jumps', () => {
+    const pts = local(area(1200, 600))
+    for (let i = 1; i < pts.length; i++) {
+      expect(Math.hypot(pts[i].e - pts[i - 1].e, pts[i].n - pts[i - 1].n)).toBeLessThan(120)
+    }
   })
 
-  it('makes more loops for a longer area', () => {
-    expect(figureEight(area(400, 1000)).length).toBeGreaterThan(figureEight(area(400, 500)).length)
+  it('default area has several rows of figure-eights and returns to the start side', () => {
+    const pts = local(area(1200, 600))
+    const rows = new Set(pts.map((p) => Math.round(p.n / 10))).size
+    expect(rows).toBeGreaterThan(10)
+    expect(Math.sign(pts[0].e)).toBe(Math.sign(pts.at(-1)!.e)) // out on one wave, back on the other
+    expect(pts[0].n).toBeLessThan(0)
+    expect(pts.at(-1)!.n).toBeLessThan(0)
+  })
+
+  it('a longer or wider area gets a longer route', () => {
+    const length = (a: SearchArea) => {
+      const pts = local(a)
+      return pts.slice(1).reduce((d, p, i) => d + Math.hypot(p.e - pts[i].e, p.n - pts[i].n), 0)
+    }
+    const base = length(area(1200, 600))
+    expect(length(area(1200, 1000))).toBeGreaterThan(base * 1.3)
+    expect(length(area(1800, 600))).toBeGreaterThan(base * 1.3)
   })
 
   it('never exceeds the upload limit, even for a huge area', () => {
     expect(figureEight(area(5000, 5000)).length).toBeLessThanOrEqual(MAX_PATTERN_WAYPOINTS)
   })
 
-  it('still flies one figure-eight when the area is shorter than a loop', () => {
-    expect(figureEight(area(400, MIN_LENGTH_M)).length).toBe(13)
+  it('the smallest allowed area still produces a flyable row', () => {
+    expect(figureEight(area(MIN_WIDTH_M, MIN_LENGTH_M)).length).toBeGreaterThan(4)
   })
 })
 
@@ -67,7 +89,7 @@ describe('resizeArea', () => {
   })
 
   it('cannot shrink below the minimum or flip inside out', () => {
-    const r = resizeArea(a, { sx: 1, sy: 1 }, at(-900, -900))
+    const r = resizeArea(a, { sx: 1, sy: 1 }, at(-2000, -2000))
     expect(r.widthM).toBeCloseTo(MIN_WIDTH_M, 0)
     expect(r.lengthM).toBeCloseTo(MIN_LENGTH_M, 0)
   })
@@ -82,7 +104,7 @@ describe('translate', () => {
 })
 
 describe('PRESETS', () => {
-  it('has only the progressive figure-eight', () => {
+  it('has only the overlapping figure-eights pattern', () => {
     expect(PRESETS.map((p) => p.id)).toEqual(['figure8'])
   })
 })
