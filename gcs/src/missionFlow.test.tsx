@@ -2,9 +2,13 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import App from './App'
 
 // Map needs WebGL; expose a button that drops a waypoint instead.
+type LL = { lat: number; lon: number }
 vi.mock('./map/OfflineMap', () => ({
-  OfflineMap: ({ onMapClick }: { onMapClick?: (ll: { lat: number; lon: number }) => void }) => (
-    <button onClick={() => onMapClick?.({ lat: 51.115 + Math.random() / 1000, lon: -114.11 })}>add-wp</button>
+  OfflineMap: ({ onMapClick, onCenterChange }: { onMapClick?: (ll: LL) => void; onCenterChange?: (ll: LL) => void }) => (
+    <>
+      <button onClick={() => onMapClick?.({ lat: 51.115 + Math.random() / 1000, lon: -114.11 })}>add-wp</button>
+      <button onClick={() => onCenterChange?.({ lat: 51.05, lon: -114.07 })}>pan-map</button>
+    </>
   ),
 }))
 
@@ -155,6 +159,19 @@ describe('mission flow against the bridge', () => {
     const sent = ws.sent.at(-1) as { type: string; waypoints: unknown[] }
     expect(sent.type).toBe('upload_mission')
     expect(sent.waypoints).toHaveLength(22)
+  })
+
+  it('builds presets around the centre of the visible map, not the aircraft', () => {
+    const ws = setup()
+    fireEvent.click(screen.getByRole('button', { name: 'pan-map' }))
+    fireEvent.click(panel().getByRole('button', { name: /Perimeter/ }))
+    fireEvent.click(panel().getByRole('button', { name: 'Save Mission' }))
+    upload()
+    const pts = (ws.sent.at(-1) as { waypoints: LL[] }).waypoints.slice(0, 4)
+    const lat = pts.reduce((s, p) => s + p.lat, 0) / 4
+    const lon = pts.reduce((s, p) => s + p.lon, 0) / 4
+    expect(lat).toBeCloseTo(51.05, 4)
+    expect(lon).toBeCloseTo(-114.07, 4)
   })
 
   it('replaces the route when a preset is picked while planning', () => {

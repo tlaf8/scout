@@ -171,15 +171,17 @@ export default function App({ mission: missionProp }: { mission?: Mission }) {
     setPhase('standby')
   }, [])
 
-  // Presets are built around the aircraft; the operator then drags them into place.
-  const uavPosition = telemetry.uav.position
+  // Presets are built at the centre of the visible map (aircraft position until the map reports);
+  // the operator then drags them into place.
+  const [mapCenter, setMapCenter] = useState<LatLon | null>(null)
+  const presetCenter = mapCenter ?? telemetry.uav.position
   const handleLoadPreset = useCallback((presetId: string) => {
     const preset = PRESETS.find((p) => p.id === presetId)
     if (!preset) return
-    setPlanningWaypoints(preset.build(uavPosition))
+    setPlanningWaypoints(preset.build(presetCenter))
     setUploadError(null)
     setPhase('planning')
-  }, [uavPosition])
+  }, [presetCenter])
 
   const handleRemoveWaypoint = useCallback((index: number) => {
     setPlanningWaypoints((prev) => prev.filter((_, i) => i !== index))
@@ -236,6 +238,7 @@ export default function App({ mission: missionProp }: { mission?: Mission }) {
             onPlanningWaypointsChange={setPlanningWaypoints}
             planningActive={phase === 'planning'}
             home={telemetry.home}
+            onCenterChange={setMapCenter}
             onSetHome={telemetry.bridgeOpen ? telemetry.setHome : undefined}
           />
         </div>

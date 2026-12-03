@@ -34,6 +34,8 @@ export interface OfflineMapProps {
   homeDraggable?: boolean
   onHomeClick?: () => void
   onHomeDrop?: (ll: LatLon) => void
+  /** Called with the map centre after load and after every pan/zoom. */
+  onCenterChange?: (ll: LatLon) => void
   ref?: Ref<MapHandle>
 }
 
@@ -102,6 +104,7 @@ export function OfflineMap({
   homeDraggable,
   onHomeClick,
   onHomeDrop,
+  onCenterChange,
   ref,
 }: OfflineMapProps) {
   const containerRef = useRef<HTMLDivElement>(null)
@@ -289,6 +292,21 @@ export function OfflineMap({
     const svg = marker.getElement().querySelector('svg') as SVGElement | null
     if (svg) svg.style.transform = `rotate(${uav.headingDeg}deg)`
   }, [uav.position.lat, uav.position.lon, uav.headingDeg])
+
+  // Report the visible centre so presets can be dropped where the operator is looking.
+  const centerCbRef = useRef(onCenterChange)
+  centerCbRef.current = onCenterChange
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !mapLoaded) return
+    const report = () => {
+      const c = map.getCenter()
+      centerCbRef.current?.({ lat: c.lat, lon: c.lng })
+    }
+    report()
+    map.on('moveend', report)
+    return () => { map.off('moveend', report) }
+  }, [mapLoaded])
 
   // Home marker: created when home is first known, kept in step with telemetry.
   const homeMarkerRef = useRef<Marker | null>(null)
