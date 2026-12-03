@@ -145,7 +145,7 @@ async def full_mission(c: Client):
     check(done is not None, "mission_complete received")
     near_last(c, wps)
     check({1, 2, 3} <= seen, f"progress passed through waypoints 1,2,3 (saw {sorted(seen)})")
-    check(c.uav().get("altitudeAglM", 0) > 50, f"flying at altitude ({c.uav().get('altitudeAglM')} m)")
+    check(20 < c.uav().get("altitudeAglM", 0) < 45, f"flying near 30 m AGL ({c.uav().get('altitudeAglM')} m)")
     await c.wait(lambda: c.uav().get("mode") == "RTL", 15, "RTL after mission end")
     check(True, "ArduPilot returns to launch after the last waypoint")
 
@@ -222,7 +222,7 @@ async def ground_start(c: Client):
     route = [wp(1, 0), wp(1, 1)]
     a = await c.upload(route)
     check(a["success"], f"ground mission accepted, armed and in AUTO ({a})")
-    await c.wait(lambda: c.uav().get("altitudeAglM", 0) > 40, 60, "climb above 40 m")
+    await c.wait(lambda: c.uav().get("altitudeAglM", 0) > 20, 60, "climb above 20 m")
     check(True, "aircraft took off and climbed")
     await c.wait(lambda: c.take("mission_complete"), 200, "mission completion")
     check(True, "ground-start mission completes")

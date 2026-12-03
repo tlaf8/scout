@@ -36,9 +36,28 @@ PLANE_MODES = {
 }
 MODE_AUTO, MODE_RTL = 10, 11
 
+# ── Flight profile (temporary values — tune here) ─────────────────────────────
+# Mission altitude for waypoints that don't specify one, and the takeoff climb.
+DEFAULT_ALT_M = 30.0
+TAKEOFF_ALT_M = 30.0
+CRUISE_MPS = 44.0           # double the SITL default of 22 m/s
+TURN_RADIUS_M = 61.0        # target minimum turn radius
+# A coordinated turn of radius r at speed v needs bank = atan(v² / (g·r)).
+# At 44 m/s and 61 m that is ~73°, so the bank limit is raised to allow it.
+BANK_FOR_TURN_DEG = math.degrees(math.atan(CRUISE_MPS**2 / (9.81 * TURN_RADIUS_M)))
+# ArduPlane parameters pushed to the vehicle on every (re)connect.
+VEHICLE_PARAMS = {
+    "AIRSPEED_CRUISE": CRUISE_MPS,
+    "AIRSPEED_MAX": CRUISE_MPS + 6,           # must stay above cruise
+    "ROLL_LIMIT_DEG": min(80.0, math.ceil(BANK_FOR_TURN_DEG) + 2),
+    "WP_RADIUS": 10.0,                         # m — waypoint counts as reached within this
+    "WP_LOITER_RAD": TURN_RADIUS_M,            # m — loiter/RTL circle
+    "RTL_ALTITUDE": 30.0,                      # m AGL
+    "TKOFF_ALT": TAKEOFF_ALT_M,
+}
+
 FIRST_USER_SEQ = 2          # seq 0 = home, seq 1 = takeoff
 MAX_WAYPOINTS = 200
-DEFAULT_ALT_M = 100.0
 UPLOAD_TIMEOUT_S = 10.0     # MISSION_COUNT sent → MISSION_ACK
 START_TIMEOUT_S = 10.0      # MISSION_ACK → armed and in AUTO
 AIRBORNE_ALT_M = 5.0
@@ -102,6 +121,9 @@ class BridgeState:
         self.mission_total = 0
         self.mission_current = 0
         self.mission_active = False
+        # Home (takeoff/landing/RTL point), from HOME_POSITION
+        self.home: dict | None = None      # {"lat", "lon", "altAmslM"}
+        self.home_pending = False
 
     def mission_json(self):
         if self.mission_total <= FIRST_USER_SEQ:
@@ -138,6 +160,7 @@ class BridgeState:
             },
             "track": self.track[-500:],  # cap at 500 points
             "mission": self.mission_json(),
+            "home": {"lat": self.home["lat"], "lon": self.home["lon"]} if self.home else None,
         }
 
     def update_track(self):
@@ -221,7 +244,20 @@ async def mavlink_reader(state: BridgeState, broadcast):
                         await set_mode(MODE_AUTO)
                     else:
                         await fail("arm_rejected", msg.result)
+                elif msg.command == mavutil.mavlink.MAV_CMD_DO_SET_HOME and state.home_pending:
+                    state.home_pending = False
+                    ok = msg.result == mavutil.mavlink.MAV_RESULT_ACCEPTED
+                    print(f"[bridge] Set home {'accepted' if ok else f'rejected ({msg.result})'}")
+                    if ok:  # ask for the new home straight away rather than waiting a second
+                        await send(lambda: mav.mav.command_long_send(
+                            1, 1, mavutil.mavlink.MAV_CMD_REQUEST_MESSAGE, 0,
+                            mavutil.mavlink.MAVLINK_MSG_ID_HOME_POSITION, 0, 0, 0, 0, 0, 0))
+                    await broadcast({"type": "home_ack", "success": ok, "errorCode": msg.result})
                 continue
+
+            elif t == "HOME_POSITION":
+                state.home = {"lat": msg.latitude / 1e7, "lon": msg.longitude / 1e7,
+                              "altAmslM": msg.altitude / 1000.0}
 
             elif t == "MISSION_CURRENT":
                 state.mission_current = msg.seq
@@ -338,6 +374,13 @@ async def mavlink_reader(state: BridgeState, broadcast):
             await asyncio.sleep(1)
             continue
         print("[bridge] Heartbeat received — SITL connected")
+        for name, value in VEHICLE_PARAMS.items():
+            mav.mav.param_set_send(1, 1, name.encode(), float(value),
+                                   mavutil.mavlink.MAV_PARAM_TYPE_REAL32)
+        print(f"[bridge] Flight profile sent: {VEHICLE_PARAMS}")
+        # Stream HOME_POSITION at 1 Hz so the GCS can show the takeoff/landing point.
+        mav.mav.command_long_send(1, 1, mavutil.mavlink.MAV_CMD_SET_MESSAGE_INTERVAL, 0,
+                                  mavutil.mavlink.MAVLINK_MSG_ID_HOME_POSITION, 1_000_000, 0, 0, 0, 0, 0)
         state.connected = True
         state.last_heartbeat_ts = time.time()
         state.mav = mav  # expose to WebSocket handler for outgoing commands
@@ -445,10 +488,10 @@ async def run_server():
                         await reject(str(e))
                         continue
                     # Seq 0 = home (AGL 0).
-                    # Seq 1 = TAKEOFF to 50 m AGL — fixed-wing must have this before NAV_WAYPOINT items.
-                    # Seq 2+ = user waypoints (default 100 m AGL).
+                    # Seq 1 = TAKEOFF to TAKEOFF_ALT_M — fixed-wing must have this before NAV_WAYPOINT items.
+                    # Seq 2+ = user waypoints (default DEFAULT_ALT_M AGL).
                     home_wp = {"lat": state.lat, "lon": state.lon, "alt": 0.0}
-                    takeoff_wp = {"lat": state.lat, "lon": state.lon, "alt": 50.0, "cmd": "TAKEOFF"}
+                    takeoff_wp = {"lat": state.lat, "lon": state.lon, "alt": TAKEOFF_ALT_M, "cmd": "TAKEOFF"}
                     state.upload_pending = [home_wp, takeoff_wp] + user_wps
                     state.upload_started_ts = time.time()
                     count = len(state.upload_pending)
@@ -456,6 +499,25 @@ async def run_server():
                     await loop.run_in_executor(None, lambda: mav_conn.mav.mission_count_send(1, 1, count, 0))
                     print(f"[bridge] Mission upload started — {count} items (home + takeoff + {len(user_wps)} waypoints)")
                     await broadcast({"type": "upload_started"})
+
+                elif cmd_type == "set_home":
+                    async def home_reject(reason: str):
+                        await ws.send(json.dumps({"type": "home_ack", "success": False,
+                                                  "errorCode": -1, "reason": reason}))
+                    if not state.mav or not state.connected:
+                        await home_reject("not_connected"); continue
+                    try:
+                        (pt,) = parse_waypoints([{"lat": cmd.get("lat"), "lon": cmd.get("lon")}])
+                    except ValueError:
+                        await home_reject("invalid_position"); continue
+                    alt_amsl = state.home["altAmslM"] if state.home else 0.0
+                    state.home_pending = True
+                    mav_conn = state.mav
+                    await loop.run_in_executor(None, lambda: mav_conn.mav.command_long_send(
+                        1, 1, mavutil.mavlink.MAV_CMD_DO_SET_HOME, 0,
+                        0,  # param1: 0 = use the given location
+                        0, 0, 0, pt["lat"], pt["lon"], alt_amsl))
+                    print(f"[bridge] Set home requested: {pt['lat']:.6f}, {pt['lon']:.6f}")
 
                 elif cmd_type == "stop_mission":
                     state.mission_active = False
