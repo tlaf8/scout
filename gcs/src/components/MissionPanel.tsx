@@ -21,6 +21,10 @@ interface MissionPanelProps {
   onStop: () => void
   onReset: () => void
   onRemoveWaypoint: (index: number) => void
+  /** Why the mission ended (live missions). */
+  endReason?: 'search_done' | 'battery'
+  /** The aircraft has landed and disarmed. */
+  landed?: boolean
 }
 
 const PHASE_LABEL: Record<MissionPhase, string> = {
@@ -46,6 +50,8 @@ export function MissionPanel({
   plannedWaypoints,
   mockActive,
   progress,
+  endReason = 'search_done',
+  landed = false,
   uploadError,
   onPlan,
   onLoadPreset,
@@ -185,7 +191,13 @@ export function MissionPanel({
 
         {phase === 'complete' && (
           <>
-            <p className="mission-hint">Mission complete. The aircraft is returning to launch.</p>
+            <p className="mission-hint">
+              {landed
+                ? 'The aircraft has landed at the takeoff/landing point.'
+                : endReason === 'battery'
+                  ? 'Battery reached the 25 % reserve. The search stopped and the aircraft is returning to land at the takeoff/landing point.'
+                  : 'Search complete. The aircraft is returning to land at the takeoff/landing point.'}
+            </p>
             <div className="mission-actions">
               <button className="mission-btn" onClick={onReset}>Reset</button>
             </div>

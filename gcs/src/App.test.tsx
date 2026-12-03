@@ -66,6 +66,6 @@ describe('App', () => {
 
   it('shows placeholders when no local images are provided', () => {
     render(<App />)
-    expect(screen.getByText('RGB camera feed')).toBeTruthy()
+    expect(screen.getByText('Video feed')).toBeTruthy()
   })
 })

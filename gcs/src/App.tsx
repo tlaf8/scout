@@ -11,10 +11,10 @@ import { staticMission } from './mock/staticMission'
 import { missionErrorText } from './missionErrors'
 import { PRESETS, type SearchArea } from './presets'
 import type { LatLon, Mission, Payload, UavStatus } from './types'
-import { useTelemetry } from './useTelemetry'
+import { useTelemetry, type MissionProgress } from './useTelemetry'
 import './App.css'
 
-// Camera optics config — matches the Scout UAV's RGB camera
+// Camera optics config for the video feed
 const CAMERA_CONFIG = { src: '', halfFovDeg: 24, rangeM: 260 } as const
 
 // Initial UAV state shown before the bridge connects (matches DISCONNECTED_UAV in useTelemetry)
@@ -55,6 +55,32 @@ function payloadFromConnection(connected: boolean): Payload {
     rgb: { state: 'offline', resolution: '—', fps: 0 },
     thermal: { state: 'available' },
     detector: { state: 'ready' },
+  }
+}
+
+type EndReason = 'search_done' | 'battery'
+
+/** Operator-facing mission state for the header. */
+function describeState(
+  phase: MissionPhase, progress: MissionProgress | null, endReason: EndReason, landed: boolean,
+): { label: string; tone?: Mission['stateTone'] } {
+  switch (phase) {
+    case 'standby': return { label: 'Standby — no mission loaded' }
+    case 'planning': return { label: 'Planning — set the search area', tone: 'accent' }
+    case 'ready': return { label: 'Ready — mission saved, not flying', tone: 'accent' }
+    case 'uploading': return { label: 'Uploading mission to aircraft…', tone: 'accent' }
+    case 'active':
+      return {
+        label: progress && progress.waypoint > 0
+          ? `Searching — waypoint ${progress.waypoint} of ${progress.waypoints}`
+          : 'Searching — taking off',
+        tone: 'ok',
+      }
+    case 'complete':
+      if (landed) return { label: 'Landed at takeoff/landing point', tone: 'ok' }
+      return endReason === 'battery'
+        ? { label: 'Low battery — returning to land', tone: 'warn' }
+        : { label: 'Search complete — returning to land', tone: 'ok' }
   }
 }
 
@@ -112,13 +138,28 @@ export default function App({ mission: missionProp }: { mission?: Mission }) {
     return () => clearTimeout(timer)
   }, [phase, telemetry.bridgeOpen])
 
-  // Live mission completion: the bridge reports the last waypoint reached.
+  // Live mission end: the bridge reports the last waypoint reached, or the battery
+  // reserve stopped the search. Either way the aircraft is now flying home to land.
   const completeCountAtStart = useRef(0)
+  const batteryRtlAtStart = useRef(0)
+  const landedAtStart = useRef(0)
+  const [endReason, setEndReason] = useState<EndReason>('search_done')
+  const [landed, setLanded] = useState(false)
   useEffect(() => {
     if (phase === 'active' && telemetry.missionCompleteCount > completeCountAtStart.current) {
+      setEndReason('search_done')
       setPhase('complete')
     }
   }, [phase, telemetry.missionCompleteCount])
+  useEffect(() => {
+    if ((phase === 'active' || phase === 'uploading') && telemetry.batteryRtlCount > batteryRtlAtStart.current) {
+      setEndReason('battery')
+      setPhase('complete')
+    }
+  }, [phase, telemetry.batteryRtlCount])
+  useEffect(() => {
+    if (phase === 'complete' && telemetry.landedCount > landedAtStart.current) setLanded(true)
+  }, [phase, telemetry.landedCount])
 
   // After a page reload mid-flight, pick the running mission back up.
   useEffect(() => {
@@ -160,6 +201,9 @@ export default function App({ mission: missionProp }: { mission?: Mission }) {
   const handleExecute = useCallback(() => {
     telemetry.clearMissionAck()
     completeCountAtStart.current = telemetry.missionCompleteCount
+    batteryRtlAtStart.current = telemetry.batteryRtlCount
+    landedAtStart.current = telemetry.landedCount
+    setLanded(false)
     if (!telemetry.send({ type: 'upload_mission', waypoints: savedWaypoints })) {
       setUploadError(missionErrorText('bridge_offline', -1))
       return
@@ -216,10 +260,12 @@ export default function App({ mission: missionProp }: { mission?: Mission }) {
 
   // --- Mission data ---
   const base = missionProp ?? (isDemo ? staticMission : LIVE_BASE)
+  const { label: stateLabel, tone: stateTone } = describeState(phase, telemetry.missionProgress, endReason, landed)
   const mission: Mission = {
     ...base,
-    name: phase === 'standby' ? 'SCOUT' : phase === 'planning' ? 'Planning…' : 'SAR Mission',
-    state: phase.toUpperCase(),
+    name: 'SCOUT',
+    state: stateLabel,
+    stateTone,
     now: new Date().toISOString(),
     uav: telemetry.uav,
     payload: isDemo ? base.payload : payloadFromConnection(telemetry.uav.connected),
@@ -284,6 +330,8 @@ export default function App({ mission: missionProp }: { mission?: Mission }) {
             onStop={handleStop}
             onReset={handleReset}
             onRemoveWaypoint={handleRemoveWaypoint}
+            endReason={endReason}
+            landed={landed}
           />
           <DetectionPanel
             detections={mission.detections}

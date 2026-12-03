@@ -15,6 +15,8 @@ export interface MissionProgress {
   active: boolean
   waypoint: number
   waypoints: number
+  /** Search finished or stopped; the aircraft is on its way home to land. */
+  landing?: boolean
 }
 
 export interface TelemetryState {
@@ -28,6 +30,10 @@ export interface TelemetryState {
   missionProgress: MissionProgress | null
   /** Increments each time the bridge reports the last waypoint reached. */
   missionCompleteCount: number
+  /** Increments when the battery reserve stops a mission (aircraft returns to land). */
+  batteryRtlCount: number
+  /** Increments when the aircraft lands and disarms after a mission. */
+  landedCount: number
   clearMissionAck: () => void
   /** Takeoff/landing point reported by the autopilot, or null if unknown. */
   home: LatLon | null
@@ -65,6 +71,8 @@ export function useTelemetry(): TelemetryState {
   const [missionAck, setMissionAck] = useState<MissionAck | null>(null)
   const [missionProgress, setMissionProgress] = useState<MissionProgress | null>(null)
   const [missionCompleteCount, setMissionCompleteCount] = useState(0)
+  const [batteryRtlCount, setBatteryRtlCount] = useState(0)
+  const [landedCount, setLandedCount] = useState(0)
   const [bridgeOpen, setBridgeOpen] = useState(false)
   const [home, setHomeState] = useState<LatLon | null>(null)
 
@@ -125,12 +133,21 @@ export function useTelemetry(): TelemetryState {
             appendEvent(
               data.success === true
                 ? 'Takeoff / landing point moved'
-                : `Could not move takeoff / landing point (${typeof data.reason === 'string' ? data.reason : `code ${data.errorCode}`})`,
+                : data.reason === 'armed'
+                  ? 'Takeoff / landing point is locked while the aircraft is armed'
+                  : `Could not move takeoff / landing point (${typeof data.reason === 'string' ? data.reason : `code ${data.errorCode}`})`,
               data.success === true ? 'ok' : 'crit',
             )
           } else if (data.type === 'mission_complete') {
             setMissionCompleteCount((n) => n + 1)
-            appendEvent('Mission complete — last waypoint reached', 'ok')
+            appendEvent('Search complete — landing at the takeoff/landing point', 'ok')
+          } else if (data.type === 'battery_rtl') {
+            setBatteryRtlCount((n) => n + 1)
+            const pct = typeof data.batteryPct === 'number' ? `${data.batteryPct}%` : 'low'
+            appendEvent(`Battery ${pct} — mission stopped, returning to land`, 'warn')
+          } else if (data.type === 'landed') {
+            setLandedCount((n) => n + 1)
+            appendEvent('Landed at the takeoff/landing point', 'ok')
           }
           return
         }
@@ -195,6 +212,7 @@ export function useTelemetry(): TelemetryState {
 
   return {
     uav, track, events, mockActive, bridgeOpen,
-    missionAck, missionProgress, missionCompleteCount, clearMissionAck, send, home, setHome,
+    missionAck, missionProgress, missionCompleteCount, batteryRtlCount, landedCount,
+    clearMissionAck, send, home, setHome,
   }
 }

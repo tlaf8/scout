@@ -30,7 +30,7 @@ export function CameraPanel({ camera, rgb, thermalAvailable, headingDeg, detecti
     <section ref={panelRef} className="panel camera-panel" aria-label="Camera feed">
       <div className="camera-stage">
         <div className="camera-frame">
-          <ImageSlot src={camera.src} alt="RGB camera frame" placeholder={<FeedPlaceholder />} className="camera-image" />
+          <ImageSlot src={camera.src} alt="Video feed frame" placeholder={<FeedPlaceholder />} className="camera-image" />
 
           <div className="reticle" aria-hidden="true" />
 
@@ -57,7 +57,7 @@ export function CameraPanel({ camera, rgb, thermalAvailable, headingDeg, detecti
             </span>
             <span className="camera-sep" />
             <span className="num">
-              RGB Camera · {rgb.resolution} · {rgb.fps} fps
+              Video Feed · {rgb.resolution} · {rgb.fps} fps
             </span>
           </div>
 

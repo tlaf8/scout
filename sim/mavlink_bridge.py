@@ -15,6 +15,7 @@ like UavStatus from gcs/src/types.ts, plus a 'track' array of {lat,lon}.
 import asyncio
 import json
 import math
+import os
 import time
 from pymavlink import mavutil
 import websockets
@@ -45,6 +46,14 @@ TURN_RADIUS_M = 61.0        # target minimum turn radius
 # A coordinated turn of radius r at speed v needs bank = atan(v² / (g·r)).
 # At 44 m/s and 61 m that is ~73°, so the bank limit is raised to allow it.
 BANK_FOR_TURN_DEG = math.degrees(math.atan(CRUISE_MPS**2 / (9.81 * TURN_RADIUS_M)))
+# Landing: every mission ends with a landing at home (the takeoff/landing point).
+# The aircraft flies to an approach point LAND_APPROACH_M from home, then glides in.
+LAND_APPROACH_M = 600.0
+LAND_APPROACH_FROM_DEG = 180.0   # approach from the south (lands heading north)
+LAND_APPROACH_ALT_M = 30.0
+# Battery reserve: at or below this the mission stops and the aircraft returns and lands.
+BATTERY_RTL_PCT = int(os.environ.get("SCOUT_BATTERY_RTL_PCT", "25"))
+BATT_CAPACITY_MAH = 3300.0
 # ArduPlane parameters pushed to the vehicle on every (re)connect.
 VEHICLE_PARAMS = {
     "AIRSPEED_CRUISE": CRUISE_MPS,
@@ -54,6 +63,13 @@ VEHICLE_PARAMS = {
     "WP_LOITER_RAD": TURN_RADIUS_M,            # m — loiter/RTL circle
     "RTL_ALTITUDE": 30.0,                      # m AGL
     "TKOFF_ALT": TAKEOFF_ALT_M,
+    # RTL never loiters: it goes straight to the mission's landing sequence at home.
+    "RTL_AUTOLAND": 2,
+    # Autopilot-side battery failsafe (works even if the GCS link is lost): RTL → land.
+    "BATT_CAPACITY": BATT_CAPACITY_MAH,
+    "BATT_LOW_MAH": BATT_CAPACITY_MAH * BATTERY_RTL_PCT / 100,
+    "BATT_FS_LOW_ACT": 1,
+    "TECS_LAND_ARSPD": 18.0,                   # m/s on final approach
 }
 
 FIRST_USER_SEQ = 2          # seq 0 = home, seq 1 = takeoff
@@ -85,6 +101,23 @@ def parse_waypoints(raw) -> list:
             raise ValueError("invalid_altitude")
         out.append({"lat": lat, "lon": lon, "alt": alt})
     return out
+
+
+def landing_sequence(home: dict) -> list:
+    """DO_LAND_START + approach waypoint + NAV_LAND at home. RTL (RTL_AUTOLAND=2),
+    the battery failsafe, and the end of every mission all land here."""
+    b = math.radians(LAND_APPROACH_FROM_DEG)
+    dn = LAND_APPROACH_M * math.cos(b)
+    de = LAND_APPROACH_M * math.sin(b)
+    approach = {
+        "lat": home["lat"] + dn / 111_195,
+        "lon": home["lon"] + de / (111_195 * math.cos(math.radians(home["lat"]))),
+    }
+    return [
+        {**approach, "alt": LAND_APPROACH_ALT_M, "cmd": "LAND_START"},
+        {**approach, "alt": LAND_APPROACH_ALT_M},
+        {"lat": home["lat"], "lon": home["lon"], "alt": 0.0, "cmd": "LAND"},
+    ]
 
 
 class BridgeState:
@@ -121,16 +154,20 @@ class BridgeState:
         self.mission_total = 0
         self.mission_current = 0
         self.mission_active = False
+        self.user_count = 0          # user waypoints in the uploaded mission
+        self.landing = False         # search finished or aborted; aircraft heading home to land
+        self.battery_rtl_sent = False
         # Home (takeoff/landing/RTL point), from HOME_POSITION
         self.home: dict | None = None      # {"lat", "lon", "altAmslM"}
         self.home_pending = False
 
     def mission_json(self):
-        if self.mission_total <= FIRST_USER_SEQ:
+        if self.user_count == 0:
             return None
-        waypoints = self.mission_total - FIRST_USER_SEQ
+        waypoints = self.user_count
         current = min(max(self.mission_current - FIRST_USER_SEQ + 1, 0), waypoints)
-        return {"active": self.mission_active, "waypoint": current, "waypoints": waypoints}
+        return {"active": self.mission_active, "waypoint": current, "waypoints": waypoints,
+                "landing": self.landing}
 
     def to_json(self):
         link_quality = "good"
@@ -229,7 +266,15 @@ async def mavlink_reader(state: BridgeState, broadcast):
                 state.connected = True
                 custom_mode = msg.custom_mode
                 state.mode = PLANE_MODES.get(custom_mode, f"Mode {custom_mode}")
+                was_armed = state.armed
                 state.armed = bool(msg.base_mode & mavutil.mavlink.MAV_MODE_FLAG_SAFETY_ARMED)
+                if was_armed and not state.armed and state.landing:
+                    state.landing = False
+                    state.battery_rtl_sent = False
+                    print("[bridge] Landed and disarmed")
+                    await broadcast({"type": "landed",
+                                     "home": {"lat": state.home["lat"], "lon": state.home["lon"]} if state.home else None,
+                                     "position": {"lat": state.lat, "lon": state.lon}})
                 if state.start and state.start["stage"] == "mode" and state.armed and custom_mode == MODE_AUTO:
                     state.start = None
                     state.mission_active = True
@@ -263,10 +308,12 @@ async def mavlink_reader(state: BridgeState, broadcast):
                 state.mission_current = msg.seq
 
             elif t == "MISSION_ITEM_REACHED":
-                if state.mission_active and msg.seq >= state.mission_total - 1:
+                last_user_seq = FIRST_USER_SEQ + state.user_count - 1
+                if state.mission_active and msg.seq >= last_user_seq:
                     state.mission_active = False
-                    state.mission_current = msg.seq
-                    print("[bridge] Mission complete — last waypoint reached")
+                    state.landing = True
+                    state.mission_current = last_user_seq
+                    print("[bridge] Search complete — landing at home")
                     await broadcast({"type": "mission_complete"})
 
             elif t == "GLOBAL_POSITION_INT":
@@ -285,14 +332,20 @@ async def mavlink_reader(state: BridgeState, broadcast):
                 state.accuracy_m = state.hdop * 1.5
 
             elif t in ("SYS_STATUS", "BATTERY_STATUS"):
-                if t == "SYS_STATUS":
-                    pct = msg.battery_remaining
-                    if 0 <= pct <= 100:
-                        state.battery_pct = pct
-                else:
-                    pct = msg.battery_remaining
-                    if 0 <= pct <= 100:
-                        state.battery_pct = pct
+                pct = msg.battery_remaining
+                if 0 <= pct <= 100:
+                    state.battery_pct = pct
+                # Battery reserve: stop the search and land at home (bridge-side; the
+                # autopilot's BATT_LOW_MAH failsafe does the same if the link is down).
+                if (0 <= pct <= BATTERY_RTL_PCT and state.armed and not state.battery_rtl_sent
+                        and (state.mission_active or state.start is not None)):
+                    state.battery_rtl_sent = True
+                    state.mission_active = False
+                    state.start = None
+                    state.landing = True
+                    await set_mode(MODE_RTL)
+                    print(f"[bridge] Battery {pct}% <= {BATTERY_RTL_PCT}% — mission stopped, returning to land")
+                    await broadcast({"type": "battery_rtl", "batteryPct": pct, "thresholdPct": BATTERY_RTL_PCT})
 
             elif t in ("MISSION_REQUEST_INT", "MISSION_REQUEST"):
                 # ArduPilot is requesting the next waypoint during upload handshake.
@@ -303,8 +356,11 @@ async def mavlink_reader(state: BridgeState, broadcast):
                         wp = wps[seq]
                         _seq, _wp = seq, wp
                         wp_cmd = _wp.get("cmd", "WAYPOINT")
-                        cmd_code = (mavutil.mavlink.MAV_CMD_NAV_TAKEOFF if wp_cmd == "TAKEOFF"
-                                    else mavutil.mavlink.MAV_CMD_NAV_WAYPOINT)
+                        cmd_code = {
+                            "TAKEOFF": mavutil.mavlink.MAV_CMD_NAV_TAKEOFF,
+                            "LAND_START": mavutil.mavlink.MAV_CMD_DO_LAND_START,
+                            "LAND": mavutil.mavlink.MAV_CMD_NAV_LAND,
+                        }.get(wp_cmd, mavutil.mavlink.MAV_CMD_NAV_WAYPOINT)
                         # TAKEOFF param1 = minimum pitch (degrees).
                         p1 = 15.0 if wp_cmd == "TAKEOFF" else 0.0
                         await loop.run_in_executor(None, lambda: mav.mav.mission_item_int_send(
@@ -330,6 +386,8 @@ async def mavlink_reader(state: BridgeState, broadcast):
                     state.mission_total = len(state.upload_pending)
                     state.upload_pending = None
                     state.mission_active = False
+                    state.landing = False
+                    state.battery_rtl_sent = False
                     # Airborne (e.g. re-plan mid-flight): skip the takeoff item.
                     airborne = state.armed and state.alt_agl_m > AIRBORNE_ALT_M
                     first_seq = FIRST_USER_SEQ if airborne else 1
@@ -399,6 +457,9 @@ async def mavlink_reader(state: BridgeState, broadcast):
             state.mission_total = 0
             state.mission_current = 0
             state.mission_active = False
+            state.user_count = 0
+            state.landing = False
+            state.battery_rtl_sent = False
             if state.upload_pending is not None or state.start is not None:
                 state.upload_pending = None
                 state.start = None
@@ -490,6 +551,12 @@ async def run_server():
                     if state.gps_fix != "ok" or (state.lat == 0.0 and state.lon == 0.0):
                         await reject("no_gps")
                         continue
+                    if not state.home:
+                        await reject("no_home")
+                        continue
+                    if state.battery_pct <= BATTERY_RTL_PCT:
+                        await reject("battery_low")
+                        continue
                     try:
                         user_wps = parse_waypoints(cmd.get("waypoints"))
                     except ValueError as e:
@@ -500,12 +567,14 @@ async def run_server():
                     # Seq 2+ = user waypoints (default DEFAULT_ALT_M AGL).
                     home_wp = {"lat": state.lat, "lon": state.lon, "alt": 0.0}
                     takeoff_wp = {"lat": state.lat, "lon": state.lon, "alt": TAKEOFF_ALT_M, "cmd": "TAKEOFF"}
-                    state.upload_pending = [home_wp, takeoff_wp] + user_wps
+                    state.upload_pending = [home_wp, takeoff_wp] + user_wps + landing_sequence(state.home)
+                    state.user_count = len(user_wps)
                     state.upload_started_ts = time.time()
                     count = len(state.upload_pending)
                     mav_conn = state.mav
                     await loop.run_in_executor(None, lambda: mav_conn.mav.mission_count_send(1, 1, count, 0))
-                    print(f"[bridge] Mission upload started — {count} items (home + takeoff + {len(user_wps)} waypoints)")
+                    print(f"[bridge] Mission upload started — {count} items (home + takeoff + "
+                          f"{len(user_wps)} waypoints + landing at home)")
                     await broadcast({"type": "upload_started"})
 
                 elif cmd_type == "set_home":
@@ -514,6 +583,10 @@ async def run_server():
                                                   "errorCode": -1, "reason": reason}))
                     if not state.mav or not state.connected:
                         await home_reject("not_connected"); continue
+                    if state.armed:
+                        # The landing approach is part of the uploaded mission; moving home
+                        # mid-flight would land somewhere else.
+                        await home_reject("armed"); continue
                     try:
                         (pt,) = parse_waypoints([{"lat": cmd.get("lat"), "lon": cmd.get("lon")}])
                     except ValueError:

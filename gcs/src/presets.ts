@@ -46,7 +46,7 @@ export function areaCorners(a: SearchArea): LatLon[] {
  */
 export function figureEightShape(turnRadiusM = TURN_RADIUS_M) {
   const rowStepM = 2 * turnRadiusM * 1.1
-  const waveHeightM = rowStepM * 1.2 // a little taller than the row step so neighbouring rows overlap
+  const waveHeightM = rowStepM // rows touch: each row's crests meet the next row's troughs
   const minHalfWaveM = Math.PI * Math.sqrt(turnRadiusM * 1.1 * (waveHeightM / 2))
   return { rowStepM, waveHeightM, minHalfWaveM }
 }
@@ -87,22 +87,26 @@ function buildOverlappingEights(area: SearchArea, turnRadiusM: number, scale: nu
   const y0 = -((rows - 1) * step) / 2 // centre the rows in the box
 
   // Two crossing waves per row: A = y − amp·cos(πks), B = y + amp·cos(πks).
-  const wave = (row: number, sign: 1 | -1, eastward: boolean): Pt[] => {
+  const wave = (row: number, kind: 'A' | 'B', eastward: boolean): Pt[] => {
     const n = halfWaves * perHalfWave
+    const sign = kind === 'A' ? -1 : 1
     const pts: Pt[] = []
     for (let i = 0; i <= n; i++) {
       const s = eastward ? i / n : 1 - i / n
-      pts.push({ e: xW + span * s, n: y0 + row * step + sign * -amp * Math.cos(Math.PI * halfWaves * s) })
+      pts.push({ e: xW + span * s, n: y0 + row * step + sign * amp * Math.cos(Math.PI * halfWaves * s) })
     }
     return pts
   }
 
-  // Out on the A waves (rows south→north, alternating direction), back on the B waves.
+  // Fly each row as a closed chain of figure-eights: east on one wave, around the
+  // east end, west on the crossing wave; then one end loop up into the next row.
+  // Rows alternate which wave goes first so every connecting loop is a full-width
+  // edge of an eight (no extra turns between rows).
   const legs: { pts: Pt[]; eastward: boolean }[] = []
-  for (let r = 0; r < rows; r++) legs.push({ pts: wave(r, 1, r % 2 === 0), eastward: r % 2 === 0 })
-  for (let r = rows - 1; r >= 0; r--) {
-    const eastward = !legs[legs.length - 1].eastward
-    legs.push({ pts: wave(r, -1, eastward), eastward })
+  for (let r = 0; r < rows; r++) {
+    const first = r % 2 === 0 ? 'A' : 'B'
+    legs.push({ pts: wave(r, first, true), eastward: true })
+    legs.push({ pts: wave(r, first === 'A' ? 'B' : 'A', false), eastward: false })
   }
 
   const loopSteps = 5
@@ -117,8 +121,8 @@ function buildOverlappingEights(area: SearchArea, turnRadiusM: number, scale: nu
 
 /**
  * Area search with overlapping figure-eights: each row is two crossing waves
- * (a chain of figure-eights) joined by wide end loops; rows overlap slightly.
- * The aircraft flies out along one wave of every row and back along the other.
+ * (a chain of figure-eights) closed by wide end loops, and rows touch.
+ * Each row is flown completely (east, then back west) before moving up.
  * Sizes keep every turn at or above the turn radius; very large areas are
  * flown with proportionally larger loops to stay under the upload limit.
  */

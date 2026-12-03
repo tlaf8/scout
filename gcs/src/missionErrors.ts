@@ -15,6 +15,8 @@ const MESSAGES: Record<string, string> = {
   link_lost: 'The link to the aircraft was lost during upload.',
   gcs_timeout: 'No response from the bridge.',
   bridge_offline: 'The GCS is not connected to the bridge.',
+  no_home: 'Waiting for the aircraft to report its takeoff/landing point.',
+  battery_low: 'Battery is at or below the 25 % reserve. Charge or swap it before flying.',
 }
 
 export function missionErrorText(reason: string | undefined, errorCode: number): string {

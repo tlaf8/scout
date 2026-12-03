@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { formatDate, formatTime } from '../format'
 import { batteryTone } from '../status'
 import type { Mission, Tone } from '../types'
-import { BatteryIcon, ChevronDownIcon, ClockIcon, GearIcon, LinkIcon, PlaneIcon } from './Icons'
+import { BatteryIcon, ClockIcon, GearIcon, LinkIcon, PlaneIcon } from './Icons'
 import './Header.css'
 
 interface StatProps {
@@ -37,17 +37,9 @@ export function Header({ mission }: { mission: Mission }) {
         <span className="brand-name">SCOUT</span>
       </div>
 
-      <div className="header-field header-mission">
-        <span className="header-label">Mission</span>
-        <span className="header-mission-name">
-          {mission.name}
-          <ChevronDownIcon />
-        </span>
-      </div>
-
       <div className="header-field">
         <span className="header-label">Mission State</span>
-        <span className="state-pill">
+        <span className={`state-pill${mission.stateTone ? ` state-pill-${mission.stateTone}` : ''}`}>
           <span className="dot" />
           {mission.state}
         </span>

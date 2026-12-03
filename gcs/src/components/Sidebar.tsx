@@ -114,7 +114,7 @@ export function Sidebar({ uav, payload }: { uav: UavStatus; payload: Payload }) 
       <Section title="Payload">
         <Item
           icon={<CameraIcon />}
-          label="RGB Camera"
+          label="Video Feed"
           value={
             <StatusValue
               tone={payload.rgb.state === 'streaming' ? 'ok' : payload.rgb.state === 'stale' ? 'warn' : 'crit'}

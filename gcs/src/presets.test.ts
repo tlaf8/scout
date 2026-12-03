@@ -17,8 +17,8 @@ describe('figureEight (overlapping figure-eights)', () => {
     expect(crest).toBeGreaterThanOrEqual(TURN_RADIUS_M)                   // wave crests
   })
 
-  it('rows overlap (waves taller than the row spacing)', () => {
-    expect(shape.waveHeightM).toBeGreaterThan(shape.rowStepM)
+  it('rows touch, so neighbouring eights share their edges', () => {
+    expect(shape.waveHeightM).toBeGreaterThanOrEqual(shape.rowStepM)
   })
 
   it('stays inside the search area', () => {
@@ -37,13 +37,23 @@ describe('figureEight (overlapping figure-eights)', () => {
     }
   })
 
-  it('default area has several rows of figure-eights and returns to the start side', () => {
+  it('starts bottom-left, flies each row east then west, and finishes at the top on the west side', () => {
     const pts = local(area(1200, 600))
-    const rows = new Set(pts.map((p) => Math.round(p.n / 10))).size
-    expect(rows).toBeGreaterThan(10)
-    expect(Math.sign(pts[0].e)).toBe(Math.sign(pts.at(-1)!.e)) // out on one wave, back on the other
+    expect(pts[0].e).toBeLessThan(0)
     expect(pts[0].n).toBeLessThan(0)
-    expect(pts.at(-1)!.n).toBeLessThan(0)
+    expect(pts.at(-1)!.e).toBeLessThan(0)
+    expect(pts.at(-1)!.n).toBeGreaterThan(0)
+  })
+
+  it('only turns around at the east and west edges (no turn-backs mid-row)', () => {
+    const pts = local(area(1200, 600))
+    const a = area(1200, 600)
+    const edge = a.widthM / 2 - figureEightShape().waveHeightM // inside the end loops
+    for (let i = 2; i < pts.length; i++) {
+      const d1 = pts[i - 1].e - pts[i - 2].e
+      const d2 = pts[i].e - pts[i - 1].e
+      if (Math.abs(pts[i - 1].e) < edge) expect(Math.sign(d1)).toBe(Math.sign(d2))
+    }
   })
 
   it('a longer or wider area gets a longer route', () => {
