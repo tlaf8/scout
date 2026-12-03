@@ -145,4 +145,23 @@ describe('mission flow against the bridge', () => {
     act(() => { ws.onmessage?.({ data: 'not json' }); ws.push({ foo: 1 }); ws.push({ uav: null }) })
     expect(panel().getByRole('button', { name: 'Plan Mission' })).toBeTruthy()
   })
+
+  it('loads a preset into planning and uploads its waypoints', () => {
+    const ws = setup()
+    fireEvent.click(panel().getByRole('button', { name: /Parallel track/ }))
+    expect(panel().getAllByRole('button', { name: /Remove waypoint/ })).toHaveLength(14)
+    fireEvent.click(panel().getByRole('button', { name: 'Save Mission' }))
+    upload()
+    const sent = ws.sent.at(-1) as { type: string; waypoints: unknown[] }
+    expect(sent.type).toBe('upload_mission')
+    expect(sent.waypoints).toHaveLength(14)
+  })
+
+  it('replaces the route when a preset is picked while planning', () => {
+    setup()
+    planTwoWaypoints()
+    fireEvent.click(panel().getByRole('button', { name: 'Edit' }))
+    fireEvent.change(panel().getByRole('combobox', { name: 'Load preset' }), { target: { value: 'perimeter' } })
+    expect(panel().getAllByRole('button', { name: /Remove waypoint/ })).toHaveLength(5)
+  })
 })

@@ -9,6 +9,7 @@ import { Sidebar } from './components/Sidebar'
 import { MapPanel } from './map/MapPanel'
 import { staticMission } from './mock/staticMission'
 import { missionErrorText } from './missionErrors'
+import { PRESETS } from './presets'
 import type { LatLon, Mission, Payload, UavStatus } from './types'
 import { useTelemetry } from './useTelemetry'
 import './App.css'
@@ -170,6 +171,16 @@ export default function App({ mission: missionProp }: { mission?: Mission }) {
     setPhase('standby')
   }, [])
 
+  // Presets are built around the aircraft; the operator then drags them into place.
+  const uavPosition = telemetry.uav.position
+  const handleLoadPreset = useCallback((presetId: string) => {
+    const preset = PRESETS.find((p) => p.id === presetId)
+    if (!preset) return
+    setPlanningWaypoints(preset.build(uavPosition))
+    setUploadError(null)
+    setPhase('planning')
+  }, [uavPosition])
+
   const handleRemoveWaypoint = useCallback((index: number) => {
     setPlanningWaypoints((prev) => prev.filter((_, i) => i !== index))
   }, [])
@@ -222,6 +233,7 @@ export default function App({ mission: missionProp }: { mission?: Mission }) {
             planningWaypoints={phase === 'planning' ? planningWaypoints : []}
             planning={phase === 'planning'}
             onMapClick={handleMapClick}
+            onPlanningWaypointsChange={setPlanningWaypoints}
             planningActive={phase === 'planning'}
           />
         </div>
@@ -234,6 +246,7 @@ export default function App({ mission: missionProp }: { mission?: Mission }) {
             progress={telemetry.missionProgress}
             uploadError={uploadError}
             onPlan={handlePlan}
+            onLoadPreset={handleLoadPreset}
             onSave={handleSave}
             onCancel={handleCancel}
             onEdit={handleEdit}

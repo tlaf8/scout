@@ -26,7 +26,7 @@ export function MapPanel(props: MapPanelProps) {
       </div>
 
       {planningActive && (
-        <div className="map-planning-banner">Planning mode — click to add waypoints</div>
+        <div className="map-planning-banner">Planning — click to add waypoints, drag to move them</div>
       )}
 
       {legendOpen && (

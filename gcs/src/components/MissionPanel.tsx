@@ -1,5 +1,6 @@
 import type { LatLon } from '../types'
 import type { MissionProgress } from '../useTelemetry'
+import { PRESETS } from '../presets'
 import { CloseIcon, PlayIcon, RouteIcon, StopIcon } from './Icons'
 import './MissionPanel.css'
 
@@ -12,6 +13,7 @@ interface MissionPanelProps {
   progress?: MissionProgress | null
   uploadError?: string | null
   onPlan: () => void
+  onLoadPreset: (presetId: string) => void
   onSave: () => void
   onCancel: () => void
   onEdit: () => void
@@ -46,6 +48,7 @@ export function MissionPanel({
   progress,
   uploadError,
   onPlan,
+  onLoadPreset,
   onSave,
   onCancel,
   onEdit,
@@ -77,9 +80,36 @@ export function MissionPanel({
           </div>
         )}
 
+        {phase === 'standby' && (
+          <div className="mission-presets" role="group" aria-label="Preset missions">
+            <p className="mission-hint">Or start from a search pattern:</p>
+            {PRESETS.map((p) => (
+              <button key={p.id} className="mission-btn mission-preset" onClick={() => onLoadPreset(p.id)}>
+                <span>{p.name}</span>
+                <span className="mission-preset-desc">{p.description}</span>
+              </button>
+            ))}
+          </div>
+        )}
+
         {phase === 'planning' && (
           <>
-            <p className="mission-hint">Click the map to add waypoints.</p>
+            <p className="mission-hint">
+              Click the map to add waypoints. Drag a waypoint to move it, or drag the route to move the whole mission.
+            </p>
+            <select
+              className="mission-preset-select"
+              aria-label="Load preset"
+              value=""
+              onChange={(e) => e.target.value && onLoadPreset(e.target.value)}
+            >
+              <option value="">Replace with a preset…</option>
+              {PRESETS.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name} ({p.description})
+                </option>
+              ))}
+            </select>
             {plannedWaypoints.length > 0 && (
               <ul className="mission-wp-list">
                 {plannedWaypoints.map((wp, i) => (

@@ -1,8 +1,9 @@
 import type { Feature, FeatureCollection } from 'geojson'
-import { addProtocol, Map as MapLibreMap, Marker, ScaleControl, type GeoJSONSource } from 'maplibre-gl'
+import { addProtocol, Map as MapLibreMap, Marker, ScaleControl, type GeoJSONSource, type MapMouseEvent } from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import { Protocol } from 'pmtiles'
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
+import { translate } from '../presets'
 import type { Detection, LatLon } from '../types'
 import { OFFLINE_MAP_BOUNDS, offlineMapAvailable, offlineStyle } from './offlineStyle'
 
@@ -24,6 +25,8 @@ export interface OfflineMapProps {
   planning?: boolean
   /** Called with the clicked map coordinate when planning is true. */
   onMapClick?: (ll: LatLon) => void
+  /** Called while dragging a planning waypoint (or the whole route) in planning mode. */
+  onPlanningWaypointsChange?: (waypoints: LatLon[]) => void
   ref?: Ref<MapHandle>
 }
 
@@ -77,6 +80,7 @@ export function OfflineMap({
   planningWaypoints,
   planning,
   onMapClick,
+  onPlanningWaypointsChange,
   ref,
 }: OfflineMapProps) {
   const containerRef = useRef<HTMLDivElement>(null)
@@ -170,6 +174,14 @@ export function OfflineMap({
           type: 'circle',
           source: 'waypoints',
           paint: { 'circle-radius': 5, 'circle-color': '#0b1424', 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2 },
+        })
+        // Wide invisible line so the route is easy to grab and drag.
+        map.addLayer({
+          id: 'planning-route-hit',
+          type: 'line',
+          source: 'planning-route',
+          layout: { 'line-cap': 'round', 'line-join': 'round' },
+          paint: { 'line-color': '#000', 'line-width': 16, 'line-opacity': 0 },
         })
         // Planning route line (orange dashed)
         map.addLayer({
@@ -277,7 +289,9 @@ export function OfflineMap({
     const map = mapRef.current
     if (!map || !mapLoaded) return
     const pts = planningWaypoints ?? []
-    ;(map.getSource('planning-waypoints') as GeoJSONSource | undefined)?.setData(collection(pts.map((w) => point(w))))
+    ;(map.getSource('planning-waypoints') as GeoJSONSource | undefined)?.setData(
+      collection(pts.map((w, idx) => point(w, { idx })))
+    )
     ;(map.getSource('planning-route') as GeoJSONSource | undefined)?.setData(
       pts.length >= 2
         ? { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: pts.map(coord) } }
@@ -294,16 +308,80 @@ export function OfflineMap({
     if (selected) targetLabelRef.current?.setLngLat(coord(selected.estimatedPosition))
   }, [detections, selectedId, mapLoaded])
 
-  // Click handler for planning mode.
+  // Planning mode: click to add a waypoint; drag a waypoint to move it, or drag the route to move it all.
+  // Latest props live in refs so the map listeners are bound once per planning session.
+  const planningRef = useRef({ points: planningWaypoints ?? [], onMapClick, onPlanningWaypointsChange })
+  planningRef.current = { points: planningWaypoints ?? [], onMapClick, onPlanningWaypointsChange }
+
   useEffect(() => {
     const map = mapRef.current
     if (!map || !mapLoaded || !planning) return
-    const onClick = (e: { lngLat: { lat: number; lng: number } }) => {
-      onMapClick?.({ lat: e.lngLat.lat, lon: e.lngLat.lng })
+    const canvas = map.getCanvas()
+    const toLatLon = (e: MapMouseEvent): LatLon => ({ lat: e.lngLat.lat, lon: e.lngLat.lng })
+    const hit = (e: MapMouseEvent) => {
+      const wp = map.queryRenderedFeatures(e.point, { layers: ['planning-waypoints-circle'] })[0]
+      if (wp) return { kind: 'point' as const, idx: Number(wp.properties?.idx) }
+      const route = map.queryRenderedFeatures(e.point, { layers: ['planning-route-hit'] })[0]
+      return route ? { kind: 'route' as const } : null
     }
+
+    let suppressClick = false
+    let dragging = false
+
+    const onClick = (e: MapMouseEvent) => {
+      if (suppressClick) { suppressClick = false; return }
+      if (hit(e)?.kind === 'point') return // clicking a waypoint never adds another on top of it
+      planningRef.current.onMapClick?.(toLatLon(e))
+    }
+
+    const onHover = (e: MapMouseEvent) => {
+      if (!dragging) canvas.style.cursor = hit(e) ? 'grab' : ''
+    }
+
+    const onDown = (e: MapMouseEvent) => {
+      const target = hit(e)
+      const onChange = planningRef.current.onPlanningWaypointsChange
+      if (!target || !onChange) return
+      e.preventDefault() // stop the map panning while we drag
+      const start = toLatLon(e)
+      const original = planningRef.current.points
+      let moved = false
+      dragging = true
+      canvas.style.cursor = 'grabbing'
+
+      const onMove = (ev: MapMouseEvent) => {
+        moved = true
+        const here = toLatLon(ev)
+        onChange(
+          target.kind === 'point'
+            ? original.map((p, i) => (i === target.idx ? here : p))
+            : translate(original, start, here),
+        )
+      }
+      const onUp = () => {
+        map.off('mousemove', onMove)
+        dragging = false
+        canvas.style.cursor = ''
+        if (moved) {
+          // Swallow the click that may follow this mouseup; reset if none comes.
+          suppressClick = true
+          setTimeout(() => { suppressClick = false }, 0)
+        }
+      }
+      map.on('mousemove', onMove)
+      map.once('mouseup', onUp)
+    }
+
     map.on('click', onClick)
-    return () => { map.off('click', onClick) }
-  }, [planning, onMapClick, mapLoaded])
+    map.on('mousemove', onHover)
+    map.on('mousedown', onDown)
+    return () => {
+      map.off('click', onClick)
+      map.off('mousemove', onHover)
+      map.off('mousedown', onDown)
+      canvas.style.cursor = ''
+    }
+  }, [planning, mapLoaded])
 
   return (
     <div className="offline-map">

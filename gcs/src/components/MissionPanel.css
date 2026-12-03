@@ -165,3 +165,34 @@
 .mission-btn-stop:hover {
   background: color-mix(in srgb, var(--tone-crit) 25%, transparent);
 }
+
+.mission-presets {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.mission-preset {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  text-align: left;
+}
+
+.mission-preset-desc {
+  font-size: 11.5px;
+  font-weight: 400;
+  color: var(--text-dim);
+}
+
+.mission-preset-select {
+  width: 100%;
+  padding: 5px 8px;
+  border-radius: 4px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.12));
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  font-size: 12.5px;
+}
