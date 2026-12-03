@@ -8,6 +8,7 @@ import { MissionPanel, type MissionPhase } from './components/MissionPanel'
 import { Sidebar } from './components/Sidebar'
 import { MapPanel } from './map/MapPanel'
 import { staticMission } from './mock/staticMission'
+import { missionErrorText } from './missionErrors'
 import type { LatLon, Mission, Payload, UavStatus } from './types'
 import { useTelemetry } from './useTelemetry'
 import './App.css'
@@ -58,6 +59,9 @@ function payloadFromConnection(connected: boolean): Payload {
 
 const isDemo = new URLSearchParams(window.location.search).get('demo') === 'true'
 
+// Bridge-side timeouts total ~20 s (upload + arm/AUTO); allow margin before giving up.
+const UPLOAD_TIMEOUT_MS = 30_000
+
 export default function App({ mission: missionProp }: { mission?: Mission }) {
   const telemetry = useTelemetry()
 
@@ -88,9 +92,40 @@ export default function App({ mission: missionProp }: { mission?: Mission }) {
       setUploadError(null)
     } else {
       setPhase('ready')
-      setUploadError(`ArduPilot rejected the mission (code ${telemetry.missionAck.errorCode})`)
+      setUploadError(missionErrorText(telemetry.missionAck.reason, telemetry.missionAck.errorCode))
     }
   }, [telemetry.missionAck, phase])
+
+  // Never leave the operator stuck on "Uploading": bail out on bridge loss or timeout.
+  useEffect(() => {
+    if (phase !== 'uploading') return
+    if (!telemetry.bridgeOpen) {
+      setPhase('ready')
+      setUploadError(missionErrorText('bridge_offline', -1))
+      return
+    }
+    const timer = setTimeout(() => {
+      setPhase('ready')
+      setUploadError(missionErrorText('gcs_timeout', -1))
+    }, UPLOAD_TIMEOUT_MS)
+    return () => clearTimeout(timer)
+  }, [phase, telemetry.bridgeOpen])
+
+  // Live mission completion: the bridge reports the last waypoint reached.
+  const completeCountAtStart = useRef(0)
+  useEffect(() => {
+    if (phase === 'active' && telemetry.missionCompleteCount > completeCountAtStart.current) {
+      setPhase('complete')
+    }
+  }, [phase, telemetry.missionCompleteCount])
+
+  // After a page reload mid-flight, pick the running mission back up.
+  useEffect(() => {
+    if (phase === 'standby' && telemetry.missionProgress?.active) {
+      completeCountAtStart.current = telemetry.missionCompleteCount
+      setPhase('active')
+    }
+  }, [phase, telemetry.missionProgress, telemetry.missionCompleteCount])
 
   const handlePlan = useCallback(() => {
     setPlanningWaypoints([])
@@ -113,15 +148,20 @@ export default function App({ mission: missionProp }: { mission?: Mission }) {
   }, [savedWaypoints])
 
   const handleExecute = useCallback(() => {
-    setPhase('uploading')
+    telemetry.clearMissionAck()
+    completeCountAtStart.current = telemetry.missionCompleteCount
+    if (!telemetry.send({ type: 'upload_mission', waypoints: savedWaypoints })) {
+      setUploadError(missionErrorText('bridge_offline', -1))
+      return
+    }
     setUploadError(null)
-    telemetry.send({ type: 'upload_mission', waypoints: savedWaypoints })
+    setPhase('uploading')
   }, [telemetry, savedWaypoints])
 
   const handleStop = useCallback(() => {
     telemetry.send({ type: 'stop_mission' })
-    setPhase('ready')
-  }, [telemetry])
+    setPhase(savedWaypoints.length > 0 ? 'ready' : 'standby')
+  }, [telemetry, savedWaypoints])
 
   const handleReset = useCallback(() => {
     setSavedWaypoints([])
@@ -191,6 +231,7 @@ export default function App({ mission: missionProp }: { mission?: Mission }) {
             phase={phase}
             plannedWaypoints={phase === 'planning' ? planningWaypoints : savedWaypoints}
             mockActive={telemetry.mockActive}
+            progress={telemetry.missionProgress}
             uploadError={uploadError}
             onPlan={handlePlan}
             onSave={handleSave}

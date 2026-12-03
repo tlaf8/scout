@@ -1,4 +1,5 @@
 import type { LatLon } from '../types'
+import type { MissionProgress } from '../useTelemetry'
 import { CloseIcon, PlayIcon, RouteIcon, StopIcon } from './Icons'
 import './MissionPanel.css'
 
@@ -8,6 +9,7 @@ interface MissionPanelProps {
   phase: MissionPhase
   plannedWaypoints: LatLon[]
   mockActive: boolean
+  progress?: MissionProgress | null
   uploadError?: string | null
   onPlan: () => void
   onSave: () => void
@@ -41,6 +43,7 @@ export function MissionPanel({
   phase,
   plannedWaypoints,
   mockActive,
+  progress,
   uploadError,
   onPlan,
   onSave,
@@ -136,6 +139,11 @@ export function MissionPanel({
             <p className="mission-hint">
               {mockActive ? 'Demo mission running…' : 'Mission active — ArduPilot in AUTO'}
             </p>
+            {!mockActive && progress && progress.waypoint > 0 && (
+              <p className="mission-hint num" aria-label="Mission progress">
+                Waypoint {progress.waypoint} of {progress.waypoints}
+              </p>
+            )}
             <div className="mission-actions">
               <button className="mission-btn mission-btn-stop" onClick={onStop}>
                 <StopIcon />
@@ -147,7 +155,7 @@ export function MissionPanel({
 
         {phase === 'complete' && (
           <>
-            <p className="mission-hint">Mission complete.</p>
+            <p className="mission-hint">Mission complete. The aircraft is returning to launch.</p>
             <div className="mission-actions">
               <button className="mission-btn" onClick={onReset}>Reset</button>
             </div>

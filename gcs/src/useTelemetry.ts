@@ -4,13 +4,33 @@ import type { LatLon, MissionEvent, UavStatus } from './types'
 const WS_URL = 'ws://localhost:8765'
 const RECONNECT_DELAY_MS = 2000
 
+export interface MissionAck {
+  success: boolean
+  errorCode: number
+  reason?: string
+}
+
+/** Progress through the uploaded mission; `waypoint` is 1-based. */
+export interface MissionProgress {
+  active: boolean
+  waypoint: number
+  waypoints: number
+}
+
 export interface TelemetryState {
   uav: UavStatus
   track: LatLon[]
   events: MissionEvent[]
   mockActive: boolean
-  missionAck: { success: boolean; errorCode: number } | null
-  send: (msg: object) => void
+  /** True while the WebSocket to the bridge is open. */
+  bridgeOpen: boolean
+  missionAck: MissionAck | null
+  missionProgress: MissionProgress | null
+  /** Increments each time the bridge reports the last waypoint reached. */
+  missionCompleteCount: number
+  clearMissionAck: () => void
+  /** Returns false if the bridge is not connected and nothing was sent. */
+  send: (msg: object) => boolean
 }
 
 const DISCONNECTED_UAV: UavStatus = {
@@ -26,8 +46,11 @@ const DISCONNECTED_UAV: UavStatus = {
   mode: 'No link',
 }
 
+let eventSeq = 0
+
 function makeEvent(message: string, tone: MissionEvent['tone'] = 'ok'): MissionEvent {
-  return { id: `evt-live-${Date.now()}`, time: new Date().toISOString(), tone, message }
+  eventSeq += 1
+  return { id: `evt-live-${Date.now()}-${eventSeq}`, time: new Date().toISOString(), tone, message }
 }
 
 export function useTelemetry(): TelemetryState {
@@ -35,7 +58,10 @@ export function useTelemetry(): TelemetryState {
   const [track, setTrack] = useState<LatLon[]>([])
   const [events, setEvents] = useState<MissionEvent[]>([])
   const [mockActive, setMockActive] = useState(false)
-  const [missionAck, setMissionAck] = useState<{ success: boolean; errorCode: number } | null>(null)
+  const [missionAck, setMissionAck] = useState<MissionAck | null>(null)
+  const [missionProgress, setMissionProgress] = useState<MissionProgress | null>(null)
+  const [missionCompleteCount, setMissionCompleteCount] = useState(0)
+  const [bridgeOpen, setBridgeOpen] = useState(false)
 
   const wsRef = useRef<WebSocket | null>(null)
   const reconnectRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -48,10 +74,12 @@ export function useTelemetry(): TelemetryState {
   }
 
   const send = useCallback((msg: object) => {
-    if (wsRef.current?.readyState === WebSocket.OPEN) {
-      wsRef.current.send(JSON.stringify(msg))
-    }
+    if (wsRef.current?.readyState !== WebSocket.OPEN) return false
+    wsRef.current.send(JSON.stringify(msg))
+    return true
   }, [])
+
+  const clearMissionAck = useCallback(() => setMissionAck(null), [])
 
   useEffect(() => {
     let alive = true
@@ -63,6 +91,7 @@ export function useTelemetry(): TelemetryState {
 
       ws.onopen = () => {
         if (!alive) { ws.close(); return }
+        setBridgeOpen(true)
         if (everConnectedRef.current) {
           appendEvent('Bridge reconnected — telemetry live', 'ok')
         }
@@ -76,14 +105,31 @@ export function useTelemetry(): TelemetryState {
         // Control messages from bridge (have a 'type' discriminator)
         if (typeof data.type === 'string') {
           if (data.type === 'mission_ack') {
-            const ack = { success: data.success as boolean, errorCode: (data.errorCode as number) ?? 0 }
+            const ack: MissionAck = {
+              success: data.success === true,
+              errorCode: typeof data.errorCode === 'number' ? data.errorCode : 0,
+              reason: typeof data.reason === 'string' ? data.reason : undefined,
+            }
             setMissionAck(ack)
-            appendEvent(ack.success ? 'Mission uploaded — AUTO mode set' : `Mission upload failed (code ${ack.errorCode})`, ack.success ? 'ok' : 'crit')
+            appendEvent(
+              ack.success ? 'Mission uploaded — AUTO mode set' : `Mission upload failed (${ack.reason ?? `code ${ack.errorCode}`})`,
+              ack.success ? 'ok' : 'crit',
+            )
+          } else if (data.type === 'mission_complete') {
+            setMissionCompleteCount((n) => n + 1)
+            appendEvent('Mission complete — last waypoint reached', 'ok')
           }
           return
         }
 
-        const telem = data as unknown as { uav: UavStatus; track: LatLon[]; mockActive?: boolean }
+        const telem = data as unknown as {
+          uav?: UavStatus
+          track?: LatLon[]
+          mockActive?: boolean
+          mission?: MissionProgress | null
+        }
+        if (!telem.uav || !Array.isArray(telem.track)) return
+        setMissionProgress(telem.mission ?? null)
         setUav(telem.uav)
         setTrack(telem.track)
         if (telem.mockActive !== undefined) setMockActive(telem.mockActive)
@@ -110,6 +156,7 @@ export function useTelemetry(): TelemetryState {
         if (!alive) return
         setUav(DISCONNECTED_UAV)
         setMockActive(false)
+        setBridgeOpen(false)
         if (everConnectedRef.current) {
           appendEvent('Bridge disconnected — retrying…', 'warn')
         }
@@ -126,5 +173,8 @@ export function useTelemetry(): TelemetryState {
     }
   }, [])
 
-  return { uav, track, events, mockActive, missionAck, send }
+  return {
+    uav, track, events, mockActive, bridgeOpen,
+    missionAck, missionProgress, missionCompleteCount, clearMissionAck, send,
+  }
 }
