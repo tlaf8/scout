@@ -391,6 +391,14 @@ async def mavlink_reader(state: BridgeState, broadcast):
         finally:
             state.mav = None
             state.connected = False
+            # Vehicle state may not survive a reconnect (e.g. SITL restarted): drop it until re-reported.
+            state.home = None
+            state.home_pending = False
+            state.armed = False
+            state.track = []
+            state.mission_total = 0
+            state.mission_current = 0
+            state.mission_active = False
             if state.upload_pending is not None or state.start is not None:
                 state.upload_pending = None
                 state.start = None
