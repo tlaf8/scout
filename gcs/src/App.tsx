@@ -235,6 +235,8 @@ export default function App({ mission: missionProp }: { mission?: Mission }) {
             onMapClick={handleMapClick}
             onPlanningWaypointsChange={setPlanningWaypoints}
             planningActive={phase === 'planning'}
+            home={telemetry.home}
+            onSetHome={telemetry.bridgeOpen ? telemetry.setHome : undefined}
           />
         </div>
 

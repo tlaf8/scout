@@ -4,6 +4,7 @@ import 'maplibre-gl/dist/maplibre-gl.css'
 import { Protocol } from 'pmtiles'
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
 import { translate } from '../presets'
+import { HOME_SVG } from './homeIcon'
 import type { Detection, LatLon } from '../types'
 import { OFFLINE_MAP_BOUNDS, offlineMapAvailable, offlineStyle } from './offlineStyle'
 
@@ -27,6 +28,12 @@ export interface OfflineMapProps {
   onMapClick?: (ll: LatLon) => void
   /** Called while dragging a planning waypoint (or the whole route) in planning mode. */
   onPlanningWaypointsChange?: (waypoints: LatLon[]) => void
+  /** Takeoff/landing (home) point; hidden when unknown. */
+  home?: LatLon | null
+  /** When true the home marker can be dragged; the drop point is passed to onHomeDrop. */
+  homeDraggable?: boolean
+  onHomeClick?: () => void
+  onHomeDrop?: (ll: LatLon) => void
   ref?: Ref<MapHandle>
 }
 
@@ -64,6 +71,16 @@ function uavElement(headingDeg: number): HTMLElement {
   return el
 }
 
+function homeElement(): HTMLElement {
+  const el = document.createElement('button')
+  el.type = 'button'
+  el.className = 'map-home'
+  el.setAttribute('aria-label', 'Takeoff / landing point')
+  el.title = 'Takeoff / landing point — click to move'
+  el.innerHTML = HOME_SVG
+  return el
+}
+
 function targetLabelElement(): HTMLElement {
   const el = document.createElement('div')
   el.className = 'map-tag map-tag-target'
@@ -81,6 +98,10 @@ export function OfflineMap({
   planning,
   onMapClick,
   onPlanningWaypointsChange,
+  home,
+  homeDraggable,
+  onHomeClick,
+  onHomeDrop,
   ref,
 }: OfflineMapProps) {
   const containerRef = useRef<HTMLDivElement>(null)
@@ -254,6 +275,7 @@ export function OfflineMap({
       mapRef.current = null
       uavMarkerRef.current = null
       targetLabelRef.current = null
+      homeMarkerRef.current = null
       setMapLoaded(false)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -267,6 +289,40 @@ export function OfflineMap({
     const svg = marker.getElement().querySelector('svg') as SVGElement | null
     if (svg) svg.style.transform = `rotate(${uav.headingDeg}deg)`
   }, [uav.position.lat, uav.position.lon, uav.headingDeg])
+
+  // Home marker: created when home is first known, kept in step with telemetry.
+  const homeMarkerRef = useRef<Marker | null>(null)
+  const homeCbRef = useRef({ onHomeClick, onHomeDrop })
+  homeCbRef.current = { onHomeClick, onHomeDrop }
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !mapLoaded) return
+    if (!home) {
+      homeMarkerRef.current?.remove()
+      homeMarkerRef.current = null
+      return
+    }
+    if (!homeMarkerRef.current) {
+      const el = homeElement()
+      el.addEventListener('click', (e) => { e.stopPropagation(); homeCbRef.current.onHomeClick?.() })
+      const marker = new Marker({ element: el }).setLngLat(coord(home)).addTo(map)
+      marker.on('dragend', () => {
+        const { lng, lat } = marker.getLngLat()
+        homeCbRef.current.onHomeDrop?.({ lat, lon: lng })
+      })
+      homeMarkerRef.current = marker
+    } else if (!homeMarkerRef.current.isDraggable()) {
+      homeMarkerRef.current.setLngLat(coord(home))
+    }
+  }, [home?.lat, home?.lon, mapLoaded])
+
+  useEffect(() => {
+    const marker = homeMarkerRef.current
+    if (!marker) return
+    marker.setDraggable(!!homeDraggable)
+    marker.getElement().classList.toggle('map-home-moving', !!homeDraggable)
+    if (!homeDraggable && home) marker.setLngLat(coord(home)) // snap back if cancelled
+  }, [homeDraggable, home?.lat, home?.lon, mapLoaded])
 
   // Update track.
   useEffect(() => {
