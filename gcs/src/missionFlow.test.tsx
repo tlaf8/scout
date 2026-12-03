@@ -149,12 +149,12 @@ describe('mission flow against the bridge', () => {
   it('loads a preset into planning and uploads its waypoints', () => {
     const ws = setup()
     fireEvent.click(panel().getByRole('button', { name: /Parallel track/ }))
-    expect(panel().getAllByRole('button', { name: /Remove waypoint/ })).toHaveLength(14)
+    expect(panel().getAllByRole('button', { name: /Remove waypoint/ })).toHaveLength(22)
     fireEvent.click(panel().getByRole('button', { name: 'Save Mission' }))
     upload()
     const sent = ws.sent.at(-1) as { type: string; waypoints: unknown[] }
     expect(sent.type).toBe('upload_mission')
-    expect(sent.waypoints).toHaveLength(14)
+    expect(sent.waypoints).toHaveLength(22)
   })
 
   it('replaces the route when a preset is picked while planning', () => {
