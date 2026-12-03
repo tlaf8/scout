@@ -82,7 +82,7 @@ function homeElement(): HTMLElement {
   el.type = 'button'
   el.className = 'map-home'
   el.setAttribute('aria-label', 'Takeoff / landing point')
-  el.title = 'Takeoff / landing point — click to move'
+  el.title = 'Takeoff / landing point: click to move'
   el.innerHTML = HOME_SVG
   return el
 }
@@ -118,7 +118,7 @@ export function OfflineMap({
   const uavMarkerRef = useRef<Marker | null>(null)
   const targetLabelRef = useRef<Marker | null>(null)
   const [status, setStatus] = useState<'checking' | 'ready' | 'missing'>('checking')
-  // Set to true inside the map 'load' callback — only then are our GeoJSON sources available.
+  // Set to true inside the map 'load' callback; only then are our GeoJSON sources available.
   // Using state (not a ref) so React re-runs dependent effects after the map finishes loading.
   const [mapLoaded, setMapLoaded] = useState(false)
 
@@ -299,7 +299,7 @@ export function OfflineMap({
             .addTo(map)
         }
 
-        // All GeoJSON sources are now registered — effects guarded by mapLoaded can run.
+        // All GeoJSON sources are now registered, so effects guarded by mapLoaded can run.
         setMapLoaded(true)
       })
     })

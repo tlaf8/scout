@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# sim/launch.sh — start the full SITL simulation stack
+# sim/launch.sh: start the full SITL simulation stack
 #
 # Expects ArduPilot and ardupilot_gazebo to be siblings of this repo:
 #   <parent>/ardupilot/
@@ -79,11 +79,11 @@ APPLESCRIPT
 }
 
 if [[ "$SITL_NO_GAZEBO" == "1" ]]; then
-  echo "Starting SCOUT SITL stack (standalone — no Gazebo)"
+  echo "Starting SCOUT SITL stack (standalone, no Gazebo)"
   echo "  Home: $SITL_HOME"
   echo ""
 
-  # ArduPlane SITL in its own terminal — lives as long as the window is open.
+  # ArduPlane SITL in its own terminal; it lives as long as the window is open.
   # The bridge sends SYSTEM_TIME on first connect to kick arduplane's clock init.
   open_terminal "ardupilot-sitl" \
     "'$ARDUPILOT_DIR/build/sitl/bin/arduplane' --home '$SITL_HOME' --model plane --serial0 tcp:5760"
@@ -119,7 +119,7 @@ else
 
   sleep 2
 
-  # 3. ArduPlane SITL — run binary directly (sim_vehicle.py can't open nested
+  # 3. ArduPlane SITL, run binary directly (sim_vehicle.py can't open nested
   #    AppleScript terminals reliably on macOS; direct binary works fine).
   open_terminal "ardupilot-sitl" \
     "export GZ_SIM_SYSTEM_PLUGIN_PATH='$GZ_PLUGIN_PATH'; export GZ_SIM_RESOURCE_PATH='$GZ_RESOURCE_PATH'; '$ARDUPILOT_DIR/build/sitl/bin/arduplane' --home '$SITL_HOME' --model gazebo --serial0 tcp:5760"

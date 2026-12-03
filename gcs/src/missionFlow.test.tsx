@@ -87,7 +87,7 @@ describe('mission flow against the bridge', () => {
 
     act(() => ws.push({ type: 'mission_complete' }))
     expect(panel().getByText(/Search complete. The aircraft is returning to land at the takeoff\/landing point/)).toBeTruthy()
-    expect(screen.getByText('Search complete — returning to land')).toBeTruthy()
+    expect(screen.getByText('Search complete: returning to land')).toBeTruthy()
 
     act(() => ws.push({ type: 'landed' }))
     expect(panel().getByText(/has landed at the takeoff\/landing point/)).toBeTruthy()
@@ -100,19 +100,19 @@ describe('mission flow against the bridge', () => {
     upload()
     act(() => ws.push({ type: 'mission_ack', success: true, errorCode: 0 }))
     act(() => ws.push(telem({ active: true, waypoint: 1, waypoints: 2 })))
-    expect(screen.getByText('Searching — waypoint 1 of 2')).toBeTruthy()
+    expect(screen.getByText('Searching: waypoint 1 of 2')).toBeTruthy()
 
     act(() => ws.push({ type: 'battery_rtl', batteryPct: 25, thresholdPct: 25 }))
     expect(panel().getByText(/Battery reached the 25 % reserve/)).toBeTruthy()
-    expect(screen.getByText('Low battery — returning to land')).toBeTruthy()
+    expect(screen.getByText('Low battery: returning to land')).toBeTruthy()
   })
 
   it('header has no Mission field, only a descriptive state', () => {
     setup()
     expect(screen.queryByText('Mission', { selector: '.header-label' })).toBeNull()
-    expect(screen.getByText('Standby — no mission loaded')).toBeTruthy()
+    expect(screen.getByText('Standby: no mission loaded')).toBeTruthy()
     fireEvent.click(panel().getByRole('button', { name: 'Plan Mission' }))
-    expect(screen.getByText('Planning — set the search area')).toBeTruthy()
+    expect(screen.getByText('Planning: set the search area')).toBeTruthy()
   })
 
   it('explains a low-battery upload rejection', () => {

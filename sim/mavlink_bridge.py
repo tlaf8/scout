@@ -37,7 +37,7 @@ PLANE_MODES = {
 }
 MODE_AUTO, MODE_RTL = 10, 11
 
-# ── Flight profile (temporary values — tune here) ─────────────────────────────
+# ── Flight profile (temporary values, tune here) ─────────────────────────────
 # Mission altitude for waypoints that don't specify one, and the takeoff climb.
 DEFAULT_ALT_M = 30.0
 TAKEOFF_ALT_M = 30.0
@@ -59,8 +59,8 @@ VEHICLE_PARAMS = {
     "AIRSPEED_CRUISE": CRUISE_MPS,
     "AIRSPEED_MAX": CRUISE_MPS + 6,           # must stay above cruise
     "ROLL_LIMIT_DEG": min(80.0, math.ceil(BANK_FOR_TURN_DEG) + 2),
-    "WP_RADIUS": 10.0,                         # m — waypoint counts as reached within this
-    "WP_LOITER_RAD": TURN_RADIUS_M,            # m — loiter/RTL circle
+    "WP_RADIUS": 10.0,                         # m: waypoint counts as reached within this
+    "WP_LOITER_RAD": TURN_RADIUS_M,            # m: loiter/RTL circle
     "RTL_ALTITUDE": 30.0,                      # m AGL
     "TKOFF_ALT": TAKEOFF_ALT_M,
     # RTL never loiters: it goes straight to the mission's landing sequence at home.
@@ -278,7 +278,7 @@ async def mavlink_reader(state: BridgeState, broadcast):
                 if state.start and state.start["stage"] == "mode" and state.armed and custom_mode == MODE_AUTO:
                     state.start = None
                     state.mission_active = True
-                    print("[bridge] Mission started — armed and in AUTO")
+                    print("[bridge] Mission started: armed and in AUTO")
                     await broadcast({"type": "mission_ack", "success": True, "errorCode": 0})
 
             elif t == "COMMAND_ACK":
@@ -313,7 +313,7 @@ async def mavlink_reader(state: BridgeState, broadcast):
                     state.mission_active = False
                     state.landing = True
                     state.mission_current = last_user_seq
-                    print("[bridge] Search complete — landing at home")
+                    print("[bridge] Search complete, landing at home")
                     await broadcast({"type": "mission_complete"})
 
             elif t == "GLOBAL_POSITION_INT":
@@ -344,7 +344,7 @@ async def mavlink_reader(state: BridgeState, broadcast):
                     state.start = None
                     state.landing = True
                     await set_mode(MODE_RTL)
-                    print(f"[bridge] Battery {pct}% <= {BATTERY_RTL_PCT}% — mission stopped, returning to land")
+                    print(f"[bridge] Battery {pct}% <= {BATTERY_RTL_PCT}%, mission stopped, returning to land")
                     await broadcast({"type": "battery_rtl", "batteryPct": pct, "thresholdPct": BATTERY_RTL_PCT})
 
             elif t in ("MISSION_REQUEST_INT", "MISSION_REQUEST"):
@@ -393,7 +393,7 @@ async def mavlink_reader(state: BridgeState, broadcast):
                     first_seq = FIRST_USER_SEQ if airborne else 1
                     state.mission_current = first_seq
                     await send(lambda: mav.mav.mission_set_current_send(1, 1, first_seq))
-                    print(f"[bridge] Mission accepted ({state.mission_total} items) — starting at seq {first_seq}")
+                    print(f"[bridge] Mission accepted ({state.mission_total} items), starting at seq {first_seq}")
                     if state.armed:
                         state.start = {"stage": "mode", "ts": time.time()}
                         await set_mode(MODE_AUTO)
@@ -414,24 +414,24 @@ async def mavlink_reader(state: BridgeState, broadcast):
     def connect_once():
         mav = mavutil.mavlink_connection(f"tcp:{SITL_HOST}:{SITL_PORT}")
         # ArduPlane SITL waits for SYSTEM_TIME to set its internal clock bits before
-        # sending heartbeats. Without MAVProxy, nothing sends this — so we do it here.
+        # sending heartbeats. Without MAVProxy, nothing sends this, so we do it here.
         mav.mav.system_time_send(int(time.time() * 1e6), 0)
         if mav.wait_heartbeat(timeout=10) is None:
             mav.close()
             raise TimeoutError("no heartbeat")
         return mav
 
-    # Connect, run until the link drops, then reconnect — forever.
+    # Connect, run until the link drops, then reconnect, forever.
     # SITL may start after the bridge, or be restarted mid-session.
     while True:
         print(f"[bridge] Connecting to SITL at {SITL_HOST}:{SITL_PORT}...")
         try:
             mav = await loop.run_in_executor(None, connect_once)
         except Exception as e:
-            print(f"[bridge] SITL not ready ({e}) — retrying in 1s")
+            print(f"[bridge] SITL not ready ({e}), retrying in 1s")
             await asyncio.sleep(1)
             continue
-        print("[bridge] Heartbeat received — SITL connected")
+        print("[bridge] Heartbeat received, SITL connected")
         for name, value in VEHICLE_PARAMS.items():
             mav.mav.param_set_send(1, 1, name.encode(), float(value),
                                    mavutil.mavlink.MAV_PARAM_TYPE_REAL32)
@@ -445,7 +445,7 @@ async def mavlink_reader(state: BridgeState, broadcast):
         try:
             await session(mav)
         except (OSError, EOFError) as e:
-            print(f"[bridge] SITL link dropped ({e!r}) — reconnecting")
+            print(f"[bridge] SITL link dropped ({e!r}), reconnecting")
         finally:
             state.mav = None
             state.connected = False
@@ -563,7 +563,7 @@ async def run_server():
                         await reject(str(e))
                         continue
                     # Seq 0 = home (AGL 0).
-                    # Seq 1 = TAKEOFF to TAKEOFF_ALT_M — fixed-wing must have this before NAV_WAYPOINT items.
+                    # Seq 1 = TAKEOFF to TAKEOFF_ALT_M; fixed-wing must have this before NAV_WAYPOINT items.
                     # Seq 2+ = user waypoints (default DEFAULT_ALT_M AGL).
                     home_wp = {"lat": state.lat, "lon": state.lon, "alt": 0.0}
                     takeoff_wp = {"lat": state.lat, "lon": state.lon, "alt": TAKEOFF_ALT_M, "cmd": "TAKEOFF"}
@@ -573,7 +573,7 @@ async def run_server():
                     count = len(state.upload_pending)
                     mav_conn = state.mav
                     await loop.run_in_executor(None, lambda: mav_conn.mav.mission_count_send(1, 1, count, 0))
-                    print(f"[bridge] Mission upload started — {count} items (home + takeoff + "
+                    print(f"[bridge] Mission upload started, {count} items (home + takeoff + "
                           f"{len(user_wps)} waypoints + landing at home)")
                     await broadcast({"type": "upload_started"})
 

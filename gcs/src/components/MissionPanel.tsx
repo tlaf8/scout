@@ -173,7 +173,7 @@ export function MissionPanel({
         {phase === 'active' && (
           <>
             <p className="mission-hint">
-              {mockActive ? 'Demo mission running…' : 'Mission active — ArduPilot in AUTO'}
+              {mockActive ? 'Demo mission running…' : 'Mission active: ArduPilot in AUTO'}
             </p>
             {!mockActive && progress && progress.waypoint > 0 && (
               <p className="mission-hint num" aria-label="Mission progress">

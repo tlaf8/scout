@@ -107,7 +107,7 @@ export function useTelemetry(): TelemetryState {
         if (!alive) { ws.close(); return }
         setBridgeOpen(true)
         if (everConnectedRef.current) {
-          appendEvent('Bridge reconnected — telemetry live', 'ok')
+          appendEvent('Bridge reconnected, telemetry live', 'ok')
         }
       }
 
@@ -126,7 +126,7 @@ export function useTelemetry(): TelemetryState {
             }
             setMissionAck(ack)
             appendEvent(
-              ack.success ? 'Mission uploaded — AUTO mode set' : `Mission upload failed (${ack.reason ?? `code ${ack.errorCode}`})`,
+              ack.success ? 'Mission uploaded: AUTO mode set' : `Mission upload failed (${ack.reason ?? `code ${ack.errorCode}`})`,
               ack.success ? 'ok' : 'crit',
             )
           } else if (data.type === 'home_ack') {
@@ -140,11 +140,11 @@ export function useTelemetry(): TelemetryState {
             )
           } else if (data.type === 'mission_complete') {
             setMissionCompleteCount((n) => n + 1)
-            appendEvent('Search complete — landing at the takeoff/landing point', 'ok')
+            appendEvent('Search complete, landing at the takeoff/landing point', 'ok')
           } else if (data.type === 'battery_rtl') {
             setBatteryRtlCount((n) => n + 1)
             const pct = typeof data.batteryPct === 'number' ? `${data.batteryPct}%` : 'low'
-            appendEvent(`Battery ${pct} — mission stopped, returning to land`, 'warn')
+            appendEvent(`Battery at ${pct}: mission stopped, returning to land`, 'warn')
           } else if (data.type === 'landed') {
             setLandedCount((n) => n + 1)
             appendEvent('Landed at the takeoff/landing point', 'ok')
@@ -195,7 +195,7 @@ export function useTelemetry(): TelemetryState {
         setBridgeOpen(false)
         setHomeState(null)
         if (everConnectedRef.current) {
-          appendEvent('Bridge disconnected — retrying…', 'warn')
+          appendEvent('Bridge disconnected, retrying…', 'warn')
         }
         reconnectRef.current = setTimeout(connect, RECONNECT_DELAY_MS)
       }

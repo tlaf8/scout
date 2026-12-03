@@ -1,7 +1,7 @@
 // Default SAR search pattern: a progressive figure-eight over a resizable search area.
 import type { LatLon } from './types'
 
-// Search profile (temporary values — keep in step with sim/mavlink_bridge.py).
+// Search profile (temporary values; keep in step with sim/mavlink_bridge.py).
 export const SEARCH_ALT_M = 30
 export const TURN_RADIUS_M = 61
 /** Thermal camera swath at SEARCH_ALT_M: 7.68 mm sensor / 9.1 mm lens. */

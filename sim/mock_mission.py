@@ -1,7 +1,7 @@
 """
 Preset lawnmower search pattern used by the mock mission runner in mavlink_bridge.py.
 
-The route covers a ~1.5 km × 1 km area of Nose Hill Park, Calgary — the same
+The route covers a ~1.5 km × 1 km area of Nose Hill Park, Calgary, the same
 area the offline map tile covers. Four E–W strips, 300 m apart, at 50 m AGL
 and 25 m/s. Full route completes in roughly 4–5 minutes.
 """

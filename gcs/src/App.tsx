@@ -38,7 +38,7 @@ const LIVE_BASE: Mission = {
   timeZone: 'America/Edmonton',
   uav: OFFLINE_UAV,
   payload: {
-    rgb: { state: 'offline', resolution: '—', fps: 0 },
+    rgb: { state: 'offline', resolution: 'n/a', fps: 0 },
     thermal: { state: 'not-fitted' },
     detector: { state: 'unavailable' },
   },
@@ -52,7 +52,7 @@ const LIVE_BASE: Mission = {
 function payloadFromConnection(connected: boolean): Payload {
   if (!connected) return LIVE_BASE.payload
   return {
-    rgb: { state: 'offline', resolution: '—', fps: 0 },
+    rgb: { state: 'offline', resolution: 'n/a', fps: 0 },
     thermal: { state: 'available' },
     detector: { state: 'ready' },
   }
@@ -65,22 +65,22 @@ function describeState(
   phase: MissionPhase, progress: MissionProgress | null, endReason: EndReason, landed: boolean,
 ): { label: string; tone?: Mission['stateTone'] } {
   switch (phase) {
-    case 'standby': return { label: 'Standby — no mission loaded' }
-    case 'planning': return { label: 'Planning — set the search area', tone: 'accent' }
-    case 'ready': return { label: 'Ready — mission saved, not flying', tone: 'accent' }
+    case 'standby': return { label: 'Standby: no mission loaded' }
+    case 'planning': return { label: 'Planning: set the search area', tone: 'accent' }
+    case 'ready': return { label: 'Ready: mission saved, not flying', tone: 'accent' }
     case 'uploading': return { label: 'Uploading mission to aircraft…', tone: 'accent' }
     case 'active':
       return {
         label: progress && progress.waypoint > 0
-          ? `Searching — waypoint ${progress.waypoint} of ${progress.waypoints}`
-          : 'Searching — taking off',
+          ? `Searching: waypoint ${progress.waypoint} of ${progress.waypoints}`
+          : 'Searching: taking off',
         tone: 'ok',
       }
     case 'complete':
       if (landed) return { label: 'Landed at takeoff/landing point', tone: 'ok' }
       return endReason === 'battery'
-        ? { label: 'Low battery — returning to land', tone: 'warn' }
-        : { label: 'Search complete — returning to land', tone: 'ok' }
+        ? { label: 'Low battery: returning to land', tone: 'warn' }
+        : { label: 'Search complete: returning to land', tone: 'ok' }
   }
 }
 
