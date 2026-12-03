@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react'
 import { formatDate, formatTime } from '../format'
-import { batteryTone, gpsLabel, gpsTone } from '../status'
+import { batteryTone } from '../status'
 import type { Mission, Tone } from '../types'
-import { BatteryIcon, ChevronDownIcon, ClockIcon, GearIcon, GpsIcon, LinkIcon, LogoMark, PlaneIcon } from './Icons'
+import { BatteryIcon, ChevronDownIcon, ClockIcon, GearIcon, LinkIcon, PlaneIcon } from './Icons'
 import './Header.css'
 
 interface StatProps {
@@ -33,9 +33,8 @@ export function Header({ mission }: { mission: Mission }) {
   return (
     <header className="header">
       <div className="brand">
-        <LogoMark className="brand-logo" />
+        <img className="brand-logo" src="/brand/scout-logo.png" alt="" />
         <span className="brand-name">SCOUT</span>
-        <span className="brand-sub">SAR GCS</span>
       </div>
 
       <div className="header-field header-mission">
@@ -76,7 +75,6 @@ export function Header({ mission }: { mission: Mission }) {
         sub={`${uav.batteryMinutes} min`}
         tone={batteryTone(uav.batteryPct)}
       />
-      <HeaderStat name="GPS" icon={<GpsIcon />} label="GPS" value={gpsLabel(uav.gps.fix)} tone={gpsTone(uav.gps.fix)} />
       <HeaderStat name="Flight mode" icon={<PlaneIcon />} label="Mode" value={uav.mode} />
 
       <button type="button" className="icon-button header-settings" aria-label="Settings">
