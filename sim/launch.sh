@@ -37,8 +37,8 @@ else
   echo "  World: $SITL_WORLD"
   echo "  Home:  $SITL_HOME"
   # macOS needs the Gazebo server and GUI in separate processes.
-  open_terminal "gz-server" "$GZ_SERVER_CMD"
-  gz_set_realtime
+  open_terminal "gz-server" "bash '$SCOUT_DIR/sim/gz_server.sh'"
+  sleep 3
   open_terminal "gz-gui" "$GZ_GUI_CMD"
   # ArduPlane binary run directly: sim_vehicle.py can't open nested AppleScript terminals on macOS.
   open_terminal "ardupilot-sitl" "$SITL_GAZEBO_CMD"

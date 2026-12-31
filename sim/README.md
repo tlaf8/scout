@@ -33,7 +33,9 @@ Settings, all in `sitl_common.sh`:
 Gazebo specifics:
 - ArduPlane runs with `--model JSON` and the Zephyr parameters, plus `gazebo/zephyr-scout.parm` (simulated airspeed sensor, and no takeoff attitude check because the Zephyr starts nose-up).
 - The bridge uses a 45 degree takeoff climb for the Zephyr (`SCOUT_TAKEOFF_PITCH_DEG`); 15 degrees otherwise.
-- The stock world runs as fast as it can; `launch.sh` sets it to real time.
+- The stock world runs as fast as it can; `gz_server.sh` sets it to real time.
+- `GZ_IP=127.0.0.1` keeps Gazebo's discovery on loopback (multicast fails on some networks).
+- The Zephyr can only launch from its nose-up start pose. After a landing, run `launch.sh` again to fly another mission.
 
 ## Test
 

@@ -33,7 +33,10 @@ PYTHON="$ARDUPILOT_DIR/.venv/bin/python"
 # Same as `sim_vehicle.py -v ArduPlane -f gazebo-zephyr --model JSON`, plus SCOUT overrides.
 ZEPHYR_PARAMS="$ARDUPILOT_DIR/Tools/autotest/default_params/gazebo-zephyr.parm,$SCOUT_DIR/sim/gazebo/zephyr-scout.parm"
 
-GZ_ENV="export GZ_SIM_SYSTEM_PLUGIN_PATH='$ARDUPILOT_GAZEBO_DIR/build'; export GZ_SIM_RESOURCE_PATH='$ARDUPILOT_GAZEBO_DIR/models:$ARDUPILOT_GAZEBO_DIR/worlds'"
+# Gazebo processes find each other by multicast, which fails on some networks
+# ("No route to host"); keep it on loopback. Exported so gz service calls here use it too.
+export GZ_IP="${GZ_IP:-127.0.0.1}"
+GZ_ENV="export GZ_IP='$GZ_IP'; export GZ_SIM_SYSTEM_PLUGIN_PATH='$ARDUPILOT_GAZEBO_DIR/build'; export GZ_SIM_RESOURCE_PATH='$ARDUPILOT_GAZEBO_DIR/models:$ARDUPILOT_GAZEBO_DIR/worlds'"
 GZ_SERVER_CMD="$GZ_ENV; gz sim -s -r '$ARDUPILOT_GAZEBO_DIR/worlds/$SITL_WORLD'"
 GZ_GUI_CMD="$GZ_ENV; gz sim -g"
 # Fresh eeprom each start so the parameter files are always applied
@@ -71,7 +74,7 @@ sitl_validate() {
 gz_set_realtime() {
   local svc=""
   for _ in $(seq 1 30); do
-    svc="$(gz service -l 2>/dev/null | grep '/set_physics$' | head -1)"
+    svc="$(gz service -l 2>/dev/null | grep '/set_physics$' | head -1 || true)"
     [[ -n "$svc" ]] && break
     sleep 1
   done
