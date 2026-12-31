@@ -134,3 +134,6 @@ gcs/public/local/
 dumpcore.sh_*
 dumpstack.sh_*
 terrain/
+
+# SITL working files (eeprom.bin, terrain, crash dumps)
+sim/.sitl/

@@ -30,6 +30,8 @@ SITL_WORLD="${SITL_WORLD:-zephyr_runway.sdf}"
 SITL_NO_GAZEBO="${SITL_NO_GAZEBO:-0}"
 # Home position used in standalone mode (Nose Hill Park, Calgary)
 SITL_HOME="${SITL_HOME:-51.113,-114.11,1100,0}"
+# arduplane writes eeprom.bin, terrain/ and crash dumps to its working directory; keep them here.
+SITL_DIR="$SCOUT_DIR/sim/.sitl"
 
 # --- Cleanup stale simulation processes from previous runs ---
 echo "Cleaning up any stale simulation processes..."
@@ -67,6 +69,7 @@ if [[ "$SITL_NO_GAZEBO" != "1" ]]; then
 fi
 
 [[ $error -ne 0 ]] && exit 1
+mkdir -p "$SITL_DIR"
 
 open_terminal() {
   local title="$1"
@@ -86,7 +89,7 @@ if [[ "$SITL_NO_GAZEBO" == "1" ]]; then
   # ArduPlane SITL in its own terminal; it lives as long as the window is open.
   # The bridge sends SYSTEM_TIME on first connect to kick arduplane's clock init.
   open_terminal "ardupilot-sitl" \
-    "'$ARDUPILOT_DIR/build/sitl/bin/arduplane' --home '$SITL_HOME' --model plane --serial0 tcp:5760"
+    "cd '$SITL_DIR' && '$ARDUPILOT_DIR/build/sitl/bin/arduplane' --home '$SITL_HOME' --model plane --serial0 tcp:5760"
   sleep 1
   open_terminal "mavlink-bridge" \
     "cd '$SCOUT_DIR' && source '$ARDUPILOT_DIR/.venv/bin/activate' && python3 sim/mavlink_bridge.py"
@@ -122,7 +125,7 @@ else
   # 3. ArduPlane SITL, run binary directly (sim_vehicle.py can't open nested
   #    AppleScript terminals reliably on macOS; direct binary works fine).
   open_terminal "ardupilot-sitl" \
-    "export GZ_SIM_SYSTEM_PLUGIN_PATH='$GZ_PLUGIN_PATH'; export GZ_SIM_RESOURCE_PATH='$GZ_RESOURCE_PATH'; '$ARDUPILOT_DIR/build/sitl/bin/arduplane' --home '$SITL_HOME' --model gazebo --serial0 tcp:5760"
+    "export GZ_SIM_SYSTEM_PLUGIN_PATH='$GZ_PLUGIN_PATH'; export GZ_SIM_RESOURCE_PATH='$GZ_RESOURCE_PATH'; cd '$SITL_DIR' && '$ARDUPILOT_DIR/build/sitl/bin/arduplane' --home '$SITL_HOME' --model gazebo --serial0 tcp:5760"
 
   sleep 2
 
