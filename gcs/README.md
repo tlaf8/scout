@@ -16,7 +16,7 @@ SITL_NO_GAZEBO=1 bash ../sim/launch.sh   # ArduPlane SITL and the bridge; drop S
 npm run dev                              # http://localhost:5173
 ```
 
-`launch.sh` expects `ardupilot/` and `ardupilot_gazebo/` next to this repo and runs the bridge in ArduPilot's `.venv` (needs `pymavlink` and `websockets`). Home is Nose Hill Park; change it with `SITL_HOME`.
+Setup, settings and the simulator tests are in `sim/README.md`.
 
 Without the bridge the screen stays in its disconnected state and shows no data. Open `http://localhost:5173/?demo=true` for sample detections and events from `src/mock/staticMission.ts`.
 

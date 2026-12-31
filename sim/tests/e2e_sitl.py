@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """End-to-end checks of the MAVLink bridge against a running ArduPlane SITL.
 
-Needs SITL + bridge running (SITL_NO_GAZEBO=1 bash sim/launch.sh).
+Needs SITL + bridge running (bash sim/launch.sh), or use sim/tests/run_e2e.sh,
+which starts everything headless, runs these and shuts down.
 Talks to the bridge exactly like the GCS does, over ws://localhost:8765.
 
     python3 sim/tests/e2e_sitl.py               # all flight scenarios
@@ -88,17 +89,47 @@ def check(cond, msg):
     print(f"    ✓ {msg}")
 
 
+LANDED_TIMEOUT_S = 300   # search end -> approach point 600 m south of home -> touchdown -> disarm
+
+
+async def wait_landed(c: Client, timeout: float = LANDED_TIMEOUT_S):
+    """Landing sequence runs to touchdown: 'landed' event, disarmed, near home."""
+    landed = await c.wait(lambda: c.take("landed"), timeout, "landed")
+    check(c.uav().get("altitudeAglM", 99) < 3, f"on the ground ({c.uav().get('altitudeAglM')} m AGL)")
+    home = c.latest.get("home")
+    if home:
+        d = dist_m(landed["position"], home)
+        check(d < 150, f"landed near home ({d:.0f} m away)")
+
+
+async def wait_ready(c: Client):
+    """Uploads are only checked once SITL has GPS lock and a home position."""
+    await c.wait(lambda: c.uav().get("connected") and c.uav().get("gps", {}).get("fix") == "ok"
+                 and c.latest.get("home"), 120, "connected with GPS fix and home")
+    # The bridge refuses missions until the EKF uses GPS; an empty upload changes nothing and
+    # is refused as no_waypoints only once it is ready.
+    end = time.time() + 60
+    while (await c.upload([], timeout=5)).get("reason") == "position_not_ready":
+        if time.time() > end:
+            raise AssertionError("EKF never became ready (position_not_ready for 60 s)")
+        await asyncio.sleep(1)
+
+
 async def ensure_idle(c: Client):
-    """Make sure no previous mission is running before a scenario."""
-    if c.uav().get("mode") == "Auto":
+    """Each flight scenario starts on the ground with nothing running."""
+    await wait_ready(c)
+    if c.uav().get("altitudeAglM", 0) > 3 or (c.latest.get("mission") or {}).get("active"):
+        c.msgs.clear()
         await c.send({"type": "stop_mission"})
-        await c.wait(lambda: c.uav().get("mode") == "RTL", 10, "RTL")
+        await c.wait(lambda: c.take("landed"), LANDED_TIMEOUT_S, "landed before next scenario")
+    c.msgs.clear()
 
 
 # ── Scenarios ────────────────────────────────────────────────────────────────
 
 async def validation(c: Client):
     """Bad input is rejected with a reason and never breaks the connection."""
+    await wait_ready(c)
     cases = {
         "no_waypoints": [],
         "invalid_waypoint": [{"lat": 200, "lon": -114.1}],
@@ -123,12 +154,14 @@ async def validation(c: Client):
 
 
 async def full_mission(c: Client):
-    """Upload, start, progress through every waypoint, complete, then RTL."""
+    """Take off, fly every waypoint, report completion, then land at home."""
     await ensure_idle(c)
     wps = [wp(1, 0), wp(1, 1), wp(0, 1)]
     a = await c.upload(wps)
     check(a["success"], f"mission accepted and started (ack={a})")
     check(c.uav().get("mode") == "Auto", "mode is Auto after ack")
+    await c.wait(lambda: c.uav().get("altitudeAglM", 0) > 20, 90, "climb above 20 m")
+    check(True, "took off and climbed above 20 m")
     m = await c.wait(lambda: c.latest.get("mission"), 5, "mission progress")
     check(m["waypoints"] == 3, f"progress reports 3 waypoints (got {m})")
     seen = set()
@@ -146,14 +179,14 @@ async def full_mission(c: Client):
     near_last(c, wps)
     check({1, 2, 3} <= seen, f"progress passed through waypoints 1,2,3 (saw {sorted(seen)})")
     check(20 < c.uav().get("altitudeAglM", 0) < 45, f"flying near 30 m AGL ({c.uav().get('altitudeAglM')} m)")
-    await c.wait(lambda: c.uav().get("mode") == "RTL", 15, "RTL after mission end")
-    check(True, "ArduPilot returns to launch after the last waypoint")
+    check((c.latest.get("mission") or {}).get("landing") is True, "mission reports landing after the search")
+    check(c.uav().get("mode") == "Auto", "landing sequence flown in Auto")
+    await wait_landed(c)
 
 
 async def busy_and_replan(c: Client):
-    """A second upload while one is starting is rejected; re-planning in the air works."""
+    """A second upload while one is starting is rejected; re-planning in the air skips takeoff."""
     await ensure_idle(c)
-    c.msgs.clear()
     await c.send({"type": "upload_mission", "waypoints": [wp(-1, 0), wp(-1, -1)]})
     await c.send({"type": "upload_mission", "waypoints": [wp(2, 2)]})
     first = await c.ack()
@@ -161,48 +194,47 @@ async def busy_and_replan(c: Client):
     acks = sorted([first, second], key=lambda a: a["success"])
     check(acks[0].get("reason") == "busy", f"concurrent upload rejected as busy ({acks[0]})")
     check(acks[1]["success"], "first upload still succeeds")
-    m = await c.wait(lambda: c.latest.get("mission"), 5, "mission progress")
-    check(m["waypoint"] == 1, f"airborne re-plan skips takeoff and starts at waypoint 1 ({m})")
-    # Re-plan mid-mission with a different route.
-    await asyncio.sleep(8)
+    await c.wait(lambda: c.uav().get("altitudeAglM", 0) > 20, 90, "climb above 20 m")
     new = [wp(0, -1), wp(1, -1)]
     a = await c.upload(new)
     check(a["success"], "re-upload during an active mission succeeds")
+    m = await c.wait(lambda: c.latest.get("mission"), 5, "mission progress")
+    check(m["waypoint"] == 1 and m["waypoints"] == 2, f"airborne re-plan skips takeoff, starts at waypoint 1 ({m})")
     await c.wait(lambda: c.take("mission_complete"), 200, "completion of the re-planned mission")
     check(True, "re-planned mission completes")
     near_last(c, new)
+    await wait_landed(c)
 
 
 async def stop_midway(c: Client):
-    """RTL mid-mission switches mode and does not report completion."""
+    """Stop mid-mission: no completion reported, aircraft flies home and lands."""
     await ensure_idle(c)
     a = await c.upload([wp(2, 0), wp(2, 2), wp(0, 2)])
     check(a["success"], "mission started")
-    await asyncio.sleep(10)
+    await c.wait(lambda: c.uav().get("altitudeAglM", 0) > 20, 90, "climb above 20 m")
     await c.send({"type": "stop_mission"})
-    await c.wait(lambda: c.uav().get("mode") == "RTL", 6, "RTL")
-    check(True, "RTL engaged within 6 s")
-    await asyncio.sleep(20)
-    check(c.take("mission_complete") is None, "no mission_complete after RTL")
-    check(not (c.latest.get("mission") or {}).get("active"), "mission marked inactive")
+    await c.wait(lambda: (c.latest.get("mission") or {}).get("landing"), 6, "landing after stop")
+    check(not c.latest["mission"]["active"], "mission marked inactive")
+    await wait_landed(c)
+    check(c.take("mission_complete") is None, "no mission_complete after a stop")
 
 
 async def single_and_long(c: Client):
-    """One-waypoint mission completes; a 50-waypoint mission uploads."""
+    """A 50-waypoint mission uploads and flies; re-planned to one waypoint, it completes and lands."""
     await ensure_idle(c)
-    one = [wp(1, -1)]
-    a = await c.upload(one)
-    check(a["success"], "single-waypoint mission started")
-    await c.wait(lambda: c.take("mission_complete"), 150, "single waypoint completion")
-    check(True, "single-waypoint mission completes")
-    near_last(c, one)
     grid = [wp(i % 5, i // 5 - 5) for i in range(50)]
     a = await c.upload(grid, timeout=30)
     check(a["success"], "50-waypoint mission accepted")
     m = await c.wait(lambda: c.latest.get("mission"), 5, "mission progress")
     check(m["waypoints"] == 50, f"progress reports 50 waypoints ({m})")
-    await c.send({"type": "stop_mission"})
-    await c.wait(lambda: c.uav().get("mode") == "RTL", 6, "RTL")
+    await c.wait(lambda: c.uav().get("altitudeAglM", 0) > 20, 90, "climb above 20 m")
+    one = [wp(1, -1)]
+    a = await c.upload(one)
+    check(a["success"], "re-planned to a single waypoint")
+    await c.wait(lambda: c.take("mission_complete"), 150, "single waypoint completion")
+    check(True, "single-waypoint mission completes")
+    near_last(c, one)
+    await wait_landed(c)
 
 
 async def disconnected(c: Client):
@@ -214,27 +246,22 @@ async def disconnected(c: Client):
     check(a.get("reason") == "not_connected", f"upload refused while disconnected ({a})")
 
 
-async def ground_start(c: Client):
-    """From a fresh SITL on the ground: arm, take off, climb, complete."""
-    await c.wait(lambda: c.uav().get("connected") and c.uav().get("gps", {}).get("fix") == "ok",
-                 60, "connected with GPS fix")
-    check(c.uav()["altitudeAglM"] < 5, f"starts on the ground ({c.uav()['altitudeAglM']} m)")
-    route = [wp(1, 0), wp(1, 1)]
-    a = await c.upload(route)
-    check(a["success"], f"ground mission accepted, armed and in AUTO ({a})")
-    await c.wait(lambda: c.uav().get("altitudeAglM", 0) > 20, 60, "climb above 20 m")
-    check(True, "aircraft took off and climbed")
-    await c.wait(lambda: c.take("mission_complete"), 200, "mission completion")
-    check(True, "ground-start mission completes")
-    near_last(c, route)
+FLIGHT = [validation, full_mission, stop_midway, busy_and_replan, single_and_long]
+ALL = {f.__name__: f for f in FLIGHT + [disconnected]}
 
 
-FLIGHT = [validation, busy_and_replan, stop_midway, single_and_long, full_mission]
-ALL = {f.__name__: f for f in FLIGHT + [disconnected, ground_start]}
+async def connect():
+    """The bridge may still be starting; retry for a while."""
+    for _ in range(30):
+        try:
+            return await websockets.connect(WS_URL, max_size=None)
+        except OSError:
+            await asyncio.sleep(1)
+    raise SystemExit(f"bridge not reachable at {WS_URL}")
 
 
 async def main(names):
-    async with websockets.connect(WS_URL, max_size=None) as ws:
+    async with await connect() as ws:
         c = Client(ws)
         await c.wait(lambda: c.latest, 5, "first telemetry")
         failed = 0
@@ -252,5 +279,8 @@ async def main(names):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--list"]:
+        print(" ".join(f.__name__ for f in FLIGHT))
+        sys.exit(0)
     names = sys.argv[1:] or [f.__name__ for f in FLIGHT]
     sys.exit(1 if asyncio.run(main(names)) else 0)

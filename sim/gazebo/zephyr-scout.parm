@@ -1,0 +1,7 @@
+# SCOUT overrides for the Gazebo Zephyr, loaded after ArduPilot's gazebo-zephyr.parm.
+# The zephyr_runway world starts the Zephyr nose-up for a vertical launch, which
+# fails ArduPlane's takeoff attitude check ("Bad launch AUTO"); skip that check.
+FLIGHT_OPTIONS 4
+# Simulated airspeed sensor so TECS holds AIRSPEED_CRUISE (the stock file has none).
+ARSPD_TYPE 100
+ARSPD_USE 1

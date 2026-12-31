@@ -94,6 +94,7 @@ footage/
 *.waypoints
 *.param
 *.parm
+!sim/gazebo/*.parm
 logs/
 missions/
 mission_logs/
