@@ -126,10 +126,6 @@ node_modules/
 *~
 Thumbs.db
 
-# Local development-assistant configuration (per-developer, not shared)
-CLAUDE.md
-.claude/
-
 # Offline map data and operator-provided imagery (downloaded or added locally)
 *.pmtiles
 *.mbtiles

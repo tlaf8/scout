@@ -1,3 +1,4 @@
+import type { ComponentType } from 'react'
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import App from './App'
 
@@ -6,26 +7,48 @@ vi.mock('./map/OfflineMap', () => ({ OfflineMap: () => <div data-testid="offline
 
 const detectionPanel = () => within(screen.getByRole('region', { name: 'Detection' }))
 
-describe('App', () => {
-  it('renders every area of the mission screen', () => {
+describe('App (live)', () => {
+  it('renders every area of the mission screen while disconnected', () => {
     render(<App />)
     for (const name of ['Camera feed', 'Mission map', 'Detection', 'Mission events', 'Flight instruments']) {
       expect(screen.getByRole('region', { name })).toBeTruthy()
     }
     expect(screen.getByRole('complementary', { name: 'UAV status' })).toBeTruthy()
-    expect(screen.getByText('Nose Hill Search')).toBeTruthy()
-    expect(screen.getByText('SEARCHING')).toBeTruthy()
-    expect(screen.getByText('10:24:17')).toBeTruthy()
+    expect(screen.getByText('Standby: no mission loaded')).toBeTruthy()
+    expect(screen.getByText('Disconnected')).toBeTruthy()
   })
 
-  it('labels the target position as estimated with its uncertainty', () => {
+  it('shows no sample detections or events', () => {
     render(<App />)
+    expect(detectionPanel().queryByText('1 of 3')).toBeNull()
+    expect(screen.queryByText('Possible Person 87%')).toBeNull()
+    expect(screen.queryByText('UAV connected')).toBeNull()
+  })
+
+  it('offers no satellite imagery offline', () => {
+    render(<App />)
+    expect(screen.getByRole('button', { name: 'Satellite' })).toHaveProperty('disabled', true)
+  })
+})
+
+describe('App (demo)', () => {
+  // Demo mode is read from the URL when App loads, so load a fresh copy with ?demo=true.
+  let DemoApp: ComponentType
+  beforeAll(async () => {
+    window.history.replaceState(null, '', '/?demo=true')
+    vi.resetModules()
+    DemoApp = (await import('./App')).default
+  })
+  afterAll(() => window.history.replaceState(null, '', '/'))
+
+  it('labels the target position as estimated with its uncertainty', () => {
+    render(<DemoApp />)
     expect(detectionPanel().getByText('Estimated position (WGS84)')).toBeTruthy()
     expect(detectionPanel().getByText('± 6.5 m')).toBeTruthy()
   })
 
   it('pages through detections', () => {
-    render(<App />)
+    render(<DemoApp />)
     expect(detectionPanel().getByText('1 of 3')).toBeTruthy()
     expect(detectionPanel().getByRole('button', { name: 'Previous detection' })).toHaveProperty('disabled', true)
 
@@ -35,13 +58,13 @@ describe('App', () => {
   })
 
   it('confirms a target', () => {
-    render(<App />)
+    render(<DemoApp />)
     fireEvent.click(detectionPanel().getByRole('button', { name: 'Confirm Target' }))
     expect(detectionPanel().getByRole('button', { name: 'Target Confirmed' }).getAttribute('aria-pressed')).toBe('true')
   })
 
   it('removes the camera box when a detection is dismissed', () => {
-    render(<App />)
+    render(<DemoApp />)
     const camera = within(screen.getByRole('region', { name: 'Camera feed' }))
     expect(camera.getByText('Possible Person 87%')).toBeTruthy()
 
@@ -49,23 +72,13 @@ describe('App', () => {
     expect(camera.queryByText('Possible Person 87%')).toBeNull()
   })
 
-  it('offers no satellite imagery offline', () => {
-    render(<App />)
-    expect(screen.getByRole('button', { name: 'Satellite' })).toHaveProperty('disabled', true)
-  })
-
   it('filters mission events to warnings and alerts', () => {
-    render(<App />)
+    render(<DemoApp />)
     const events = within(screen.getByRole('region', { name: 'Mission events' }))
     expect(events.getByText('UAV connected')).toBeTruthy()
 
     fireEvent.change(events.getByRole('combobox', { name: 'Event filter' }), { target: { value: 'alerts' } })
     expect(events.queryByText('UAV connected')).toBeNull()
     expect(events.getByText('GPS signal degraded (HDOP 2.1)')).toBeTruthy()
-  })
-
-  it('shows placeholders when no local images are provided', () => {
-    render(<App />)
-    expect(screen.getByText('Video feed')).toBeTruthy()
   })
 })
