@@ -23,7 +23,7 @@ export const staticMission: Mission = {
 
   payload: {
     rgb: { state: 'streaming', resolution: '1080p', fps: 30 },
-    thermal: { state: 'available' },
+    thermal: { state: 'not-fitted' },
     detector: { state: 'ready' },
   },
 
@@ -43,9 +43,9 @@ export const staticMission: Mission = {
     },
     {
       id: 'det-0002',
-      label: 'Heat Source',
-      class: 'heat_source',
-      sensor: 'thermal',
+      label: 'Possible Person',
+      class: 'person',
+      sensor: 'rgb',
       confidence: 0.64,
       bbox: { x: 0.3, y: 0.56, w: 0.05, h: 0.09 },
       capturedAt: '2026-10-26T16:20:10Z',
@@ -69,7 +69,7 @@ export const staticMission: Mission = {
     { id: 'evt-1', time: '2026-10-26T16:12:04Z', tone: 'ok', message: 'UAV connected' },
     { id: 'evt-2', time: '2026-10-26T16:12:18Z', tone: 'ok', message: 'Search pattern started' },
     { id: 'evt-3', time: '2026-10-26T16:18:32Z', tone: 'crit', message: 'Possible person detected (58%)' },
-    { id: 'evt-4', time: '2026-10-26T16:20:10Z', tone: 'warn', message: 'Heat source detected (64%)' },
+    { id: 'evt-4', time: '2026-10-26T16:20:10Z', tone: 'warn', message: 'Possible person detected (64%)' },
     { id: 'evt-5', time: '2026-10-26T16:23:41Z', tone: 'crit', message: 'Possible person detected (87%)' },
     { id: 'evt-6', time: '2026-10-26T16:23:58Z', tone: 'warn', message: 'GPS signal degraded (HDOP 2.1)' },
   ],

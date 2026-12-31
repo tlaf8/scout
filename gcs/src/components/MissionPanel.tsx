@@ -183,7 +183,7 @@ export function MissionPanel({
             <div className="mission-actions">
               <button className="mission-btn mission-btn-stop" onClick={onStop}>
                 <StopIcon />
-                RTL
+                Stop and land
               </button>
             </div>
           </>

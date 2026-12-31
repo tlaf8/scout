@@ -8,8 +8,8 @@ import {
   CloseIcon,
   PersonIcon,
   PinIcon,
+  ScanIcon,
   TargetIcon,
-  ThermometerIcon,
   UncertaintyIcon,
 } from './Icons'
 import { ImageSlot } from './ImageSlot'
@@ -65,8 +65,8 @@ export function DetectionPanel({ detections, index, onIndexChange, decisions, on
       ) : (
         <div className="detection-body">
           <div className="detection-title">
-            <span className={`detection-badge ${detection.class === 'person' ? 'is-person' : 'is-heat'}`}>
-              {detection.class === 'person' ? <PersonIcon /> : <ThermometerIcon />}
+            <span className={`detection-badge ${detection.class === 'person' ? 'is-person' : 'is-other'}`}>
+              {detection.class === 'person' ? <PersonIcon /> : <ScanIcon />}
             </span>
             <h3>{detection.label}</h3>
             <div className="detection-confidence">

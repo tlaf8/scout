@@ -1,14 +1,13 @@
-import { useRef, useState } from 'react'
+import { useRef } from 'react'
 import { formatPercent } from '../format'
 import type { Detection, Mission } from '../types'
-import { EyeOffIcon, FullscreenIcon, ThermometerIcon } from './Icons'
+import { FullscreenIcon } from './Icons'
 import { ImageSlot } from './ImageSlot'
 import './CameraPanel.css'
 
 interface Props {
   camera: Mission['camera']
   rgb: Mission['payload']['rgb']
-  thermalAvailable: boolean
   headingDeg: number
   detection?: Detection
 }
@@ -21,9 +20,8 @@ function FeedPlaceholder() {
   )
 }
 
-export function CameraPanel({ camera, rgb, thermalAvailable, headingDeg, detection }: Props) {
+export function CameraPanel({ camera, rgb, headingDeg, detection }: Props) {
   const panelRef = useRef<HTMLElement>(null)
-  const [thermalOn, setThermalOn] = useState(false)
   const live = rgb.state === 'streaming'
 
   return (
@@ -60,20 +58,6 @@ export function CameraPanel({ camera, rgb, thermalAvailable, headingDeg, detecti
               Video Feed · {rgb.resolution} · {rgb.fps} fps
             </span>
           </div>
-
-          {thermalAvailable && (
-            <button
-              type="button"
-              className="camera-top-right overlay-pill camera-thermal"
-              aria-pressed={thermalOn}
-              onClick={() => setThermalOn((v) => !v)}
-            >
-              <ThermometerIcon />
-              Thermal
-              <span className="camera-sep" />
-              {thermalOn ? <span className="dot tone-ok" /> : <EyeOffIcon />}
-            </button>
-          )}
 
           <div className="camera-compass" aria-label={`Heading ${headingDeg}°`}>
             <span className="compass-n">N</span>

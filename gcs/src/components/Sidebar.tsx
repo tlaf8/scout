@@ -7,13 +7,11 @@ import {
   BatteryIcon,
   CameraIcon,
   ChevronDownIcon,
-  EyeOffIcon,
   GpsIcon,
   PinIcon,
   ScanIcon,
   SignalIcon,
   SpeedIcon,
-  ThermometerIcon,
 } from './Icons'
 import './Sidebar.css'
 
@@ -120,22 +118,6 @@ export function Sidebar({ uav, payload }: { uav: UavStatus; payload: Payload }) 
               tone={payload.rgb.state === 'streaming' ? 'ok' : payload.rgb.state === 'stale' ? 'warn' : 'crit'}
               text={payload.rgb.state === 'streaming' ? 'Streaming' : payload.rgb.state === 'stale' ? 'Stale' : 'Offline'}
             />
-          }
-        />
-        <Item
-          icon={<ThermometerIcon />}
-          label="Thermal (LWIR)"
-          value={
-            payload.thermal.state === 'not-fitted' ? (
-              <span className="dim">Not fitted</span>
-            ) : (
-              <StatusValue tone="ok" text={payload.thermal.state === 'active' ? 'Active' : 'Available'} />
-            )
-          }
-          action={
-            <span className="side-item-action" title="Thermal overlay hidden">
-              <EyeOffIcon />
-            </span>
           }
         />
         <Item

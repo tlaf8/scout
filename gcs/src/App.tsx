@@ -53,7 +53,7 @@ function payloadFromConnection(connected: boolean): Payload {
   if (!connected) return LIVE_BASE.payload
   return {
     rgb: { state: 'offline', resolution: 'n/a', fps: 0 },
-    thermal: { state: 'available' },
+    thermal: { state: 'not-fitted' },
     detector: { state: 'ready' },
   }
 }
@@ -291,7 +291,6 @@ export default function App({ mission: missionProp }: { mission?: Mission }) {
           <CameraPanel
             camera={mission.camera}
             rgb={payload.rgb}
-            thermalAvailable={payload.thermal.state !== 'not-fitted'}
             headingDeg={uav.headingDeg}
             detection={detection && decisions[detection.id] !== 'dismissed' ? detection : undefined}
           />

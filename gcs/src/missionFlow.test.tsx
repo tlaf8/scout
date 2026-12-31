@@ -137,7 +137,7 @@ describe('mission flow against the bridge', () => {
     planTwoWaypoints()
     upload()
     act(() => ws.push({ type: 'mission_ack', success: true, errorCode: 0 }))
-    fireEvent.click(panel().getByRole('button', { name: 'RTL' }))
+    fireEvent.click(panel().getByRole('button', { name: 'Stop and land' }))
     expect(ws.sent.at(-1)).toMatchObject({ type: 'stop_mission' })
 
     upload()  // second upload: must wait for a fresh ack

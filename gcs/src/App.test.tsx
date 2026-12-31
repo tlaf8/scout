@@ -25,6 +25,11 @@ describe('App (live)', () => {
     expect(screen.queryByText('UAV connected')).toBeNull()
   })
 
+  it('shows no thermal camera controls (RGB camera only)', () => {
+    render(<App />)
+    expect(screen.queryByText(/thermal/i)).toBeNull()
+  })
+
   it('offers no satellite imagery offline', () => {
     render(<App />)
     expect(screen.getByRole('button', { name: 'Satellite' })).toHaveProperty('disabled', true)
@@ -54,7 +59,12 @@ describe('App (demo)', () => {
 
     fireEvent.click(detectionPanel().getByRole('button', { name: 'Next detection' }))
     expect(detectionPanel().getByText('2 of 3')).toBeTruthy()
-    expect(detectionPanel().getByText('Heat Source')).toBeTruthy()
+    expect(detectionPanel().getByText('64%')).toBeTruthy()
+  })
+
+  it('has no thermal wording in the sample data', () => {
+    render(<DemoApp />)
+    expect(screen.queryByText(/thermal|heat source/i)).toBeNull()
   })
 
   it('confirms a target', () => {

@@ -134,21 +134,6 @@ export const CameraIcon = (p: IconProps) => (
   </Icon>
 )
 
-export const ThermometerIcon = (p: IconProps) => (
-  <Icon {...p}>
-    <path d="M10 14V5a2 2 0 1 1 4 0v9a4 4 0 1 1-4 0Z" />
-    <path d="M12 9v7" />
-  </Icon>
-)
-
-export const EyeOffIcon = (p: IconProps) => (
-  <Icon {...p}>
-    <path d="M3 3l18 18" />
-    <path d="M10.6 6.1A9.8 9.8 0 0 1 12 6c5 0 9 6 9 6a16 16 0 0 1-2.6 3.2M6.3 7.6A16 16 0 0 0 3 12s4 6 9 6a9 9 0 0 0 3.6-.8" />
-    <path d="M9.9 10a3 3 0 0 0 4.1 4.1" />
-  </Icon>
-)
-
 export const ScanIcon = (p: IconProps) => (
   <Icon {...p}>
     <path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3" />
