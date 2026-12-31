@@ -41,6 +41,9 @@ MODE_AUTO, MODE_RTL = 10, 11
 # Mission altitude for waypoints that don't specify one, and the takeoff climb.
 DEFAULT_ALT_M = 30.0
 TAKEOFF_ALT_M = 30.0
+# Climb angle during takeoff. Gazebo's Zephyr starts nose-up and needs a steep climb-out
+# (sim/sitl_common.sh sets this); 15 degrees suits a runway or hand launch.
+TAKEOFF_PITCH_DEG = float(os.environ.get("SCOUT_TAKEOFF_PITCH_DEG", "15"))
 CRUISE_MPS = 15.0           # nominal search ground speed (RGB camera study: 12.5 to 20 m/s)
 TURN_RADIUS_M = 40.0        # target minimum turn radius
 # A coordinated turn of radius r at speed v needs bank = atan(v² / (g·r)).
@@ -126,6 +129,9 @@ class BridgeState:
         self.battery_pct = 0
         self.battery_voltage = 0.0
         self.gps_fix = "lost"       # 'ok' | 'degraded' | 'lost'
+        # The EKF is using GPS for position. A GPS fix arrives seconds earlier; arming before
+        # this lets the estimate jump mid-climb (seen in SITL: throttle cut, crash).
+        self.nav_ready = False
         self.hdop = 99.9
         self.accuracy_m = 99.9
         self.lat = 0.0
@@ -326,6 +332,12 @@ async def mavlink_reader(state: BridgeState, broadcast):
                 state.ground_speed_mps = msg.groundspeed
                 state.heading_deg = msg.heading
 
+            elif t == "EKF_STATUS_REPORT":
+                need = (mavutil.mavlink.EKF_ATTITUDE | mavutil.mavlink.EKF_VELOCITY_HORIZ
+                        | mavutil.mavlink.EKF_POS_HORIZ_ABS)
+                state.nav_ready = (msg.flags & need) == need and not msg.flags & mavutil.mavlink.EKF_CONST_POS_MODE
+                continue  # no telemetry change for the GCS
+
             elif t == "GPS_RAW_INT":
                 state.gps_fix = gps_fix_label(msg.fix_type)
                 state.hdop = msg.eph / 100.0 if msg.eph != 65535 else 99.9
@@ -362,7 +374,7 @@ async def mavlink_reader(state: BridgeState, broadcast):
                             "LAND": mavutil.mavlink.MAV_CMD_NAV_LAND,
                         }.get(wp_cmd, mavutil.mavlink.MAV_CMD_NAV_WAYPOINT)
                         # TAKEOFF param1 = minimum pitch (degrees).
-                        p1 = 15.0 if wp_cmd == "TAKEOFF" else 0.0
+                        p1 = TAKEOFF_PITCH_DEG if wp_cmd == "TAKEOFF" else 0.0
                         await loop.run_in_executor(None, lambda: mav.mav.mission_item_int_send(
                             1, 1,  # target sys/comp
                             _seq,
@@ -439,6 +451,9 @@ async def mavlink_reader(state: BridgeState, broadcast):
         # Stream HOME_POSITION at 1 Hz so the GCS can show the takeoff/landing point.
         mav.mav.command_long_send(1, 1, mavutil.mavlink.MAV_CMD_SET_MESSAGE_INTERVAL, 0,
                                   mavutil.mavlink.MAVLINK_MSG_ID_HOME_POSITION, 1_000_000, 0, 0, 0, 0, 0)
+        # And EKF status, so missions only start once the position estimate uses GPS.
+        mav.mav.command_long_send(1, 1, mavutil.mavlink.MAV_CMD_SET_MESSAGE_INTERVAL, 0,
+                                  mavutil.mavlink.MAVLINK_MSG_ID_EKF_STATUS_REPORT, 1_000_000, 0, 0, 0, 0, 0)
         state.connected = True
         state.last_heartbeat_ts = time.time()
         state.mav = mav  # expose to WebSocket handler for outgoing commands
@@ -452,6 +467,7 @@ async def mavlink_reader(state: BridgeState, broadcast):
             # Vehicle state may not survive a reconnect (e.g. SITL restarted): drop it until re-reported.
             state.home = None
             state.home_pending = False
+            state.nav_ready = False
             state.armed = False
             state.track = []
             state.mission_total = 0
@@ -489,6 +505,7 @@ async def run_server():
         state.mock_active = True
         state.connected = True
         state.gps_fix = "ok"
+        state.nav_ready = True
         state.hdop = 0.8
         state.accuracy_m = 1.5
         state.alt_agl_m = ALTITUDE_M
@@ -554,6 +571,9 @@ async def run_server():
                     if not state.home:
                         await reject("no_home")
                         continue
+                    if not state.nav_ready and not state.armed:
+                        await reject("position_not_ready")
+                        continue
                     if state.battery_pct <= BATTERY_RTL_PCT:
                         await reject("battery_low")
                         continue
@@ -604,6 +624,8 @@ async def run_server():
                     state.mission_active = False
                     state.start = None
                     state.upload_pending = None
+                    # RTL flies the mission's landing sequence (RTL_AUTOLAND=2); report it like a finished search.
+                    state.landing = state.armed
                     if state.mav:
                         mav_conn = state.mav
                         await loop.run_in_executor(None, lambda: mav_conn.mav.set_mode_send(

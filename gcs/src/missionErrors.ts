@@ -4,6 +4,7 @@ const MESSAGES: Record<string, string> = {
   not_connected: 'Not connected to the aircraft.',
   busy: 'Another upload is already in progress.',
   no_gps: 'Waiting for a GPS fix. Try again shortly.',
+  position_not_ready: 'The autopilot is still working out its position. Try again shortly.',
   no_waypoints: 'The mission has no waypoints.',
   invalid_waypoint: 'The mission has an invalid waypoint.',
   invalid_altitude: 'A waypoint altitude is out of range (10–400 m).',

@@ -4,6 +4,9 @@ describe('missionErrorText', () => {
   it('maps known bridge reasons', () => {
     expect(missionErrorText('no_gps', -1)).toBe('Waiting for a GPS fix. Try again shortly.')
     expect(missionErrorText('upload_timeout', -2)).toBe('ArduPilot did not respond to the upload.')
+    expect(missionErrorText('position_not_ready', -1)).toBe(
+      'The autopilot is still working out its position. Try again shortly.',
+    )
   })
 
   it('includes the MAVLink code for rejected missions', () => {
