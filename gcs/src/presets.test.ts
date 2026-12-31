@@ -61,9 +61,10 @@ describe('figureEight (overlapping figure-eights)', () => {
       const pts = local(a)
       return pts.slice(1).reduce((d, p, i) => d + Math.hypot(p.e - pts[i].e, p.n - pts[i].n), 0)
     }
-    const base = length(area(1200, 600))
-    expect(length(area(1200, 1000))).toBeGreaterThan(base * 1.3)
-    expect(length(area(1800, 600))).toBeGreaterThan(base * 1.3)
+    // Small enough to stay under the waypoint cap, where the pattern would be scaled up instead.
+    const base = length(area(600, 300))
+    expect(length(area(600, 500))).toBeGreaterThan(base * 1.3)
+    expect(length(area(900, 300))).toBeGreaterThan(base * 1.3)
   })
 
   it('never exceeds the upload limit, even for a huge area', () => {

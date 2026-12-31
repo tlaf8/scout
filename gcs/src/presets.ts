@@ -3,9 +3,9 @@ import type { LatLon } from './types'
 
 // Search profile (temporary values; keep in step with sim/mavlink_bridge.py).
 export const SEARCH_ALT_M = 30
-export const TURN_RADIUS_M = 61
-/** Thermal camera swath at SEARCH_ALT_M: 7.68 mm sensor / 9.1 mm lens. */
-export const SWATH_M = (SEARCH_ALT_M * 7.68) / 9.1
+export const TURN_RADIUS_M = 40
+/** RGB camera swath at SEARCH_ALT_M, assumed AR0234 (5.76 mm sensor width) with a 6 mm lens; camera not chosen yet. */
+export const SWATH_M = (SEARCH_ALT_M * 5.76) / 6
 /** Track spacing with 20 % side overlap between neighbouring swaths. */
 export const LEG_SPACING_M = Math.round(SWATH_M * 0.8)
 /** Upload limit is 200 items; leave room for home and takeoff. */

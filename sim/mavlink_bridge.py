@@ -41,10 +41,10 @@ MODE_AUTO, MODE_RTL = 10, 11
 # Mission altitude for waypoints that don't specify one, and the takeoff climb.
 DEFAULT_ALT_M = 30.0
 TAKEOFF_ALT_M = 30.0
-CRUISE_MPS = 44.0           # double the SITL default of 22 m/s
-TURN_RADIUS_M = 61.0        # target minimum turn radius
+CRUISE_MPS = 15.0           # nominal search ground speed (RGB camera study: 12.5 to 20 m/s)
+TURN_RADIUS_M = 40.0        # target minimum turn radius
 # A coordinated turn of radius r at speed v needs bank = atan(v² / (g·r)).
-# At 44 m/s and 61 m that is ~73°, so the bank limit is raised to allow it.
+# At 15 m/s and 40 m that is about 30°, well inside ArduPlane's default 45° bank limit.
 BANK_FOR_TURN_DEG = math.degrees(math.atan(CRUISE_MPS**2 / (9.81 * TURN_RADIUS_M)))
 # Landing: every mission ends with a landing at home (the takeoff/landing point).
 # The aircraft flies to an approach point LAND_APPROACH_M from home, then glides in.
@@ -58,7 +58,7 @@ BATT_CAPACITY_MAH = 3300.0
 VEHICLE_PARAMS = {
     "AIRSPEED_CRUISE": CRUISE_MPS,
     "AIRSPEED_MAX": CRUISE_MPS + 6,           # must stay above cruise
-    "ROLL_LIMIT_DEG": min(80.0, math.ceil(BANK_FOR_TURN_DEG) + 2),
+    "ROLL_LIMIT_DEG": max(45.0, math.ceil(BANK_FOR_TURN_DEG) + 2),  # keep the default 45° as margin
     "WP_RADIUS": 10.0,                         # m: waypoint counts as reached within this
     "WP_LOITER_RAD": TURN_RADIUS_M,            # m: loiter/RTL circle
     "RTL_ALTITUDE": 30.0,                      # m AGL
@@ -69,7 +69,7 @@ VEHICLE_PARAMS = {
     "BATT_CAPACITY": BATT_CAPACITY_MAH,
     "BATT_LOW_MAH": BATT_CAPACITY_MAH * BATTERY_RTL_PCT / 100,
     "BATT_FS_LOW_ACT": 1,
-    "TECS_LAND_ARSPD": 18.0,                   # m/s on final approach
+    "TECS_LAND_ARSPD": CRUISE_MPS - 2,         # m/s on final approach, below cruise
 }
 
 FIRST_USER_SEQ = 2          # seq 0 = home, seq 1 = takeoff
