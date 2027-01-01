@@ -94,6 +94,7 @@ footage/
 *.waypoints
 *.param
 *.parm
+!sim/gazebo/*.parm
 logs/
 missions/
 mission_logs/
@@ -126,12 +127,14 @@ node_modules/
 *~
 Thumbs.db
 
-# Local development-assistant configuration (per-developer, not shared)
-CLAUDE.md
-.claude/
-
 # Offline map data and operator-provided imagery (downloaded or added locally)
 *.pmtiles
 *.mbtiles
 gcs/public/map/
 gcs/public/local/
+dumpcore.sh_*
+dumpstack.sh_*
+terrain/
+
+# SITL working files (eeprom.bin, terrain, crash dumps)
+sim/.sitl/

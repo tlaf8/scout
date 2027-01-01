@@ -13,6 +13,32 @@
   background: #0a1220;
 }
 
+.offline-map-canvas.planning-cursor,
+.offline-map-canvas.planning-cursor .maplibregl-canvas {
+  cursor: crosshair !important;
+}
+
+.map-panel-planning {
+  outline: 2px solid #f97316;
+  outline-offset: -2px;
+}
+
+.map-planning-banner {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 10;
+  background: rgba(249, 115, 22, 0.92);
+  color: #fff;
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 5px 14px;
+  border-radius: 20px;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
 .offline-map-missing {
   position: absolute;
   inset: 0;
@@ -220,4 +246,123 @@
 
 .map-panel .maplibregl-ctrl-attrib a {
   color: var(--text-dim);
+}
+
+/* Home (takeoff / landing) marker */
+.map-home,
+.legend-home {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+/* Home is a see-through roundel so the flight path and UAV stay visible under it. */
+.map-home {
+  width: 30px;
+  height: 30px;
+  cursor: pointer;
+  z-index: 0; /* below the UAV marker */
+  opacity: 0.4;
+  transition: opacity 0.15s;
+}
+
+.map-home:hover,
+.map-home:focus-visible,
+.map-home-moving {
+  opacity: 0.9;
+}
+
+.map-uav {
+  z-index: 1;
+}
+
+.map-home svg,
+.legend-home svg {
+  width: 100%;
+  height: 100%;
+  fill: rgba(1, 84, 247, 0.35);
+  stroke: #fff;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+
+.legend-home {
+  opacity: 0.6;
+}
+
+.legend-home {
+  width: 18px;
+  height: 18px;
+}
+
+.map-home-moving {
+  cursor: grab;
+  animation: home-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes home-pulse {
+  50% { transform-origin: center; filter: drop-shadow(0 0 8px var(--accent)); }
+}
+
+.map-dialog {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 5;
+  width: min(320px, 90%);
+  padding: 16px;
+  background: var(--panel-raised);
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+}
+
+.map-dialog-title {
+  margin: 0 0 4px;
+  font-weight: 600;
+}
+
+.map-dialog-text {
+  margin: 0 0 14px;
+  color: var(--text-dim);
+  font-size: 13px;
+}
+
+.map-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.map-home-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.map-home-banner button {
+  padding: 2px 10px;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+}
+
+.map-dialog-btn {
+  padding: 6px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font: 600 13px var(--font-ui);
+  cursor: pointer;
+}
+
+.map-dialog-btn-primary {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: #fff;
 }

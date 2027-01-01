@@ -49,6 +49,8 @@ export interface MissionEvent {
 export interface Mission {
   name: string
   state: string
+  /** Colour of the mission-state pill; default is neutral. */
+  stateTone?: Tone | 'accent'
   now: string // ISO 8601, UTC
   timeZone: string // IANA zone used for display
   uav: UavStatus

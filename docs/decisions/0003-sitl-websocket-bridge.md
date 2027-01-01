@@ -1,4 +1,4 @@
-# 0003 — SITL MAVLink-to-WebSocket bridge
+# 0003: SITL MAVLink-to-WebSocket bridge
 
 **Status:** accepted  
 **Date:** 2026-11-11

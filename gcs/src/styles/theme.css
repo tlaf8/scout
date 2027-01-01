@@ -7,8 +7,9 @@
   --text: #e6edf6;
   --text-dim: #8d9bb2;
   --text-faint: #5a6a83;
-  --accent: #2d7ff9;
-  --accent-strong: #1d6ae5;
+  --brand: #0154f7;          /* SCOUT logo blue, solid fills, primary buttons */
+  --accent: #3b7dff;         /* brand blue lifted for text/lines on dark */
+  --accent-strong: var(--brand);
   --ok: #22c55e;
   --warn: #f5a524;
   --crit: #ef4444;

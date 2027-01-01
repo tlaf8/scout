@@ -1,14 +1,13 @@
-import { useRef, useState } from 'react'
+import { useRef } from 'react'
 import { formatPercent } from '../format'
 import type { Detection, Mission } from '../types'
-import { EyeOffIcon, FullscreenIcon, ThermometerIcon } from './Icons'
+import { FullscreenIcon } from './Icons'
 import { ImageSlot } from './ImageSlot'
 import './CameraPanel.css'
 
 interface Props {
   camera: Mission['camera']
   rgb: Mission['payload']['rgb']
-  thermalAvailable: boolean
   headingDeg: number
   detection?: Detection
 }
@@ -16,22 +15,20 @@ interface Props {
 function FeedPlaceholder() {
   return (
     <div className="feed-placeholder">
-      <span>RGB camera feed</span>
-      <small>Add gcs/public/local/camera.jpg to preview with a real frame</small>
+      <span></span>
     </div>
   )
 }
 
-export function CameraPanel({ camera, rgb, thermalAvailable, headingDeg, detection }: Props) {
+export function CameraPanel({ camera, rgb, headingDeg, detection }: Props) {
   const panelRef = useRef<HTMLElement>(null)
-  const [thermalOn, setThermalOn] = useState(false)
   const live = rgb.state === 'streaming'
 
   return (
     <section ref={panelRef} className="panel camera-panel" aria-label="Camera feed">
       <div className="camera-stage">
         <div className="camera-frame">
-          <ImageSlot src={camera.src} alt="RGB camera frame" placeholder={<FeedPlaceholder />} className="camera-image" />
+          <ImageSlot src={camera.src} alt="Video feed frame" placeholder={<FeedPlaceholder />} className="camera-image" />
 
           <div className="reticle" aria-hidden="true" />
 
@@ -58,23 +55,9 @@ export function CameraPanel({ camera, rgb, thermalAvailable, headingDeg, detecti
             </span>
             <span className="camera-sep" />
             <span className="num">
-              RGB Camera · {rgb.resolution} · {rgb.fps} fps
+              Video Feed · {rgb.resolution} · {rgb.fps} fps
             </span>
           </div>
-
-          {thermalAvailable && (
-            <button
-              type="button"
-              className="camera-top-right overlay-pill camera-thermal"
-              aria-pressed={thermalOn}
-              onClick={() => setThermalOn((v) => !v)}
-            >
-              <ThermometerIcon />
-              Thermal
-              <span className="camera-sep" />
-              {thermalOn ? <span className="dot tone-ok" /> : <EyeOffIcon />}
-            </button>
-          )}
 
           <div className="camera-compass" aria-label={`Heading ${headingDeg}°`}>
             <span className="compass-n">N</span>

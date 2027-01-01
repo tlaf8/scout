@@ -1,0 +1,4 @@
+# Python packages for sim/mavlink_bridge.py and sim/tests/e2e_sitl.py.
+# Install: pip install -r sim/requirements.txt (tested on Python 3.14)
+pymavlink==2.4.50
+websockets==17.4
